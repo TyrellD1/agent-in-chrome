@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Agent in Chrome",
+  "version": "0.1.0",
+  "description": "Lets any agent (Claude Code, pi, Codex, MCP clients, the aic CLI) use this browser, each in its own tab group.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApR9kBkLyXWZT4+K/NI6Z82uLA4uXwwealIbKfA9vxAJFrSOIesekeIMNlGYCZzu4eUCLU/KtOOspIiJvpwBBxTSG705yj7sqhwwk3+9bqpKY5QvszSBrywI1f8hsdC+L+9Jjb3d3Ui3n+WWWCI/SDu4wNyFGSvwhD5sDcKDRndl49Tu0P6GmE24PFJao6yC0jYlNKlvu+QsYJxW0M+R6YXWBw0nOtwMZNgn5cJAPaKjZUSh1yxMoks06Dj2a9p8mCynVQkS3dsRQcTjPadomagF6gKQpdjKsFiWjotlmda+UhCo9u40trLEelgUk7hKcEtT/LE79FWRSyH6GoQnDjwIDAQAB",
+  "minimum_chrome_version": "125",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "nativeMessaging",
+    "storage",
+    "alarms",
+    "webNavigation",
+    "declarativeNetRequestWithHostAccess",
+    "downloads"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "Agent in Chrome",
+    "default_popup": "ui/popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+  },
+  "options_page": "ui/options.html",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "commands": {
+    "stop-agents": { "suggested_key": { "default": "Alt+Shift+K" }, "description": "Stop all agents" },
+    "toggle-recording": { "suggested_key": { "default": "Alt+Shift+R" }, "description": "Start or stop recording a workflow in this tab" }
+  },
+  "web_accessible_resources": [
+    { "resources": ["ui/blocked.html", "ui/blocked.js", "ui/style.css"], "matches": ["<all_urls>"] }
+  ]
+}

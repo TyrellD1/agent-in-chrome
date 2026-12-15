@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Agent in Chrome</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { width: 340px; padding: 14px; }
+    .sess { display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="row spread">
+    <h1>Agent in Chrome</h1>
+    <span id="conn" class="small"></span>
+  </div>
+  <div id="sessions"></div>
+  <div class="row" style="margin-top: 10px">
+    <button id="stop" class="danger">Stop all agents</button>
+    <button id="resume">Resume</button>
+  </div>
+  <h2>Teach a workflow</h2>
+  <p class="muted small">Record what you do in this tab. Agents can read and replay it.</p>
+  <div class="row">
+    <input id="wfname" type="text" placeholder="Name, e.g. Order coffee" style="flex: 1">
+    <button id="record" class="primary">Record</button>
+  </div>
+  <p style="margin-top: 14px"><a href="#" id="settings">Settings, workflows and tasks</a></p>
+  <script src="popup.js"></script>
+</body>
+</html>

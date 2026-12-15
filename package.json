@@ -1,0 +1,24 @@
+{
+  "name": "agent-in-chrome",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A Chrome extension, native bridge, MCP server and CLI that let any agent drive your real browser, with feature parity to Claude in Chrome.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "aic": "dist/aic.mjs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "node scripts/build.mjs && node --test --test-concurrency=1 test/",
+    "test:fast": "node --test --test-concurrency=1 test/"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "gifenc": "^1.0.3",
+    "typescript": "^7.0.2"
+  }
+}

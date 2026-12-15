@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent in Chrome</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  </style>
+</head>
+<body>
+  <div class="row spread">
+    <div>
+      <h1>Agent in Chrome</h1>
+      <p class="muted small">Lets agents (Claude Code, pi, Codex, any MCP client or the <code>aic</code> CLI) use this browser, each in its own tab group.</p>
+    </div>
+    <span id="conn" class="small"></span>
+  </div>
+
+  <nav class="top" id="nav">
+    <button data-view="status" class="active">Sessions</button>
+    <button data-view="safety">Safety</button>
+    <button data-view="workflows">Workflows</button>
+    <button data-view="tasks">Scheduled tasks</button>
+    <button data-view="activity">Activity</button>
+    <button data-view="setup">Setup</button>
+  </nav>
+
+  <section id="view-status">
+    <div class="row">
+      <button id="stop-all" class="danger">Stop all agents</button>
+      <button id="resume-all">Resume all</button>
+      <span class="muted small">Shortcut: Alt+Shift+K stops every agent.</span>
+    </div>
+    <div id="sessions"></div>
+  </section>
+
+  <section id="view-safety" hidden>
+    <h2>Sites</h2>
+    <label><input type="radio" name="sitePolicy" value="allow"> Agents may use any site that is not blocked</label>
+    <label><input type="radio" name="sitePolicy" value="ask"> Ask me in the browser the first time a session opens a site</label>
+    <h2>Blocked categories</h2>
+    <p class="muted small">Agent tabs cannot open these sites, even through links or redirects. Your own tabs are not affected.</p>
+    <div id="categories"></div>
+    <h2>Site rules</h2>
+    <p class="muted small">One per line: <code>allow example.com</code>, <code>ask example.com</code> or <code>block example.com</code>. A rule covers subdomains. Rules win over categories.</p>
+    <textarea id="rules" rows="5" placeholder="allow mybank.example&#10;block twitter.com"></textarea>
+    <h2>Risky actions</h2>
+    <p class="muted small">Clicks and Enter presses on things like "Buy now", "Place order", "Send", "Post" or "Delete".</p>
+    <label><input type="radio" name="riskyActions" value="agent-confirm"> Hold them until the agent repeats the call with confirm: true (it should ask you first)</label>
+    <label><input type="radio" name="riskyActions" value="browser-confirm"> Ask me in the browser every time</label>
+    <label><input type="radio" name="riskyActions" value="off"> Do not check</label>
+    <h2>Other</h2>
+    <label><input type="checkbox" id="allowJavascript"> Agents may run JavaScript in pages (javascript_tool)</label>
+    <label><input type="checkbox" id="indicator"> Show the glow, cursor and Stop button while an agent works</label>
+    <label>Seconds to wait for my answer in the browser <input type="number" id="confirmTimeout" min="10" max="900" style="width: 90px"></label>
+    <div class="row" style="margin-top: 12px"><button id="save-safety" class="primary">Save</button><span id="safety-saved" class="muted small"></span></div>
+  </section>
+
+  <section id="view-workflows" hidden>
+    <p class="muted small">Record a workflow from the toolbar button (or Alt+Shift+R in any tab). Agents list them with <code>workflows_list</code>, read them with <code>workflow_get</code> and replay them with <code>workflow_run</code>. A workflow with only instructions works as a saved prompt (shortcut).</p>
+    <div class="row"><button id="new-prompt">New saved prompt</button></div>
+    <div id="workflows"></div>
+  </section>
+
+  <section id="view-tasks" hidden>
+    <p class="muted small">At the set time, the native host starts an agent with your prompt; the agent works in its own tab group. Agents are defined in <code>~/.config/agent-in-chrome/agents.json</code> (see docs). Tasks run only while this browser is open.</p>
+    <div class="card">
+      <div class="grid2">
+        <label>Name <input type="text" id="t-name" style="flex: 1"></label>
+        <label>Agent <input type="text" id="t-agent" placeholder="e.g. claude, pi, codex" style="flex: 1"></label>
+      </div>
+      <textarea id="t-prompt" placeholder="What the agent should do, e.g. Check my flight status on example-airline.com and tell me if it changed."></textarea>
+      <div class="row">
+        <select id="t-type">
+          <option value="daily">Every day at</option>
+          <option value="weekly">Every week on</option>
+          <option value="interval">Every N minutes</option>
+          <option value="once">Once at</option>
+        </select>
+        <select id="t-day">
+          <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option>
+        </select>
+        <input type="time" id="t-time" value="09:00">
+        <input type="number" id="t-minutes" value="60" min="1" style="width: 90px">
+        <input type="datetime-local" id="t-at">
+        <button id="t-save" class="primary">Add task</button>
+      </div>
+    </div>
+    <div id="tasks"></div>
+  </section>
+
+  <section id="view-activity" hidden>
+    <div class="card log" id="activity"></div>
+  </section>
+
+  <section id="view-setup" hidden>
+    <h2>Connect an agent</h2>
+    <div class="card small">
+      <p>Claude Code: <code>claude mcp add agent-in-chrome -- aic mcp</code></p>
+      <p>pi: <code>pi mcp add agent-in-chrome -- aic mcp</code></p>
+      <p>Codex: <code>codex mcp add agent-in-chrome -- aic mcp</code></p>
+      <p>Any shell agent: <code>aic tabs --create</code>, <code>aic go example.com</code>, <code>aic read -i</code>, <code>aic click ref_3</code> (run <code>aic help</code>).</p>
+    </div>
+    <h2>This browser</h2>
+    <label>Name agents see <input type="text" id="browserName" placeholder="e.g. Work Chromium" style="flex: 1"></label>
+    <p class="muted small" id="device"></p>
+    <h2>Agent tabs</h2>
+    <label><input type="radio" name="placement" value="window"> Open each session's first tab in a new window</label>
+    <label><input type="radio" name="placement" value="tab"> Open agent tabs in my current window</label>
+    <label><input type="checkbox" id="focusNewWindows"> Focus new agent windows</label>
+    <label><input type="checkbox" id="closeTabsOnSessionEnd"> Close a session's tabs when it ends (otherwise the group turns grey with a ✓)</label>
+    <h2>Screenshots</h2>
+    <div class="row">
+      <label>Longest side <input type="number" id="maxLongEdge" min="320" max="4096" style="width: 90px"> px</label>
+      <label>Max pixels <input type="number" id="maxPixels" min="100000" max="8000000" step="50000" style="width: 120px"></label>
+      <label>Format <select id="format"><option value="jpeg">JPEG</option><option value="png">PNG</option></select></label>
+    </div>
+    <div class="row" style="margin-top: 12px"><button id="save-setup" class="primary">Save</button><span id="setup-saved" class="muted small"></span></div>
+  </section>
+
+  <script src="options.js"></script>
+</body>
+</html>

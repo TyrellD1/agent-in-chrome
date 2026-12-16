@@ -52,6 +52,9 @@
 
   button.addEventListener('click', event => {
     event.stopPropagation();
+    // Only a real click by the user; a page script must not be able to resume a stopped agent.
+    if (!event.isTrusted)
+      return;
     if (state === 'stopped')
       chrome.runtime.sendMessage({ type: 'aic-resume', sessionId }).catch(() => {});
     else

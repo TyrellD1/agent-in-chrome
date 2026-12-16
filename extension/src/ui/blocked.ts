@@ -4,6 +4,7 @@ const labels: Record<string, string> = {
   adult: 'adult content',
   piracy: 'piracy',
   custom: 'your blocked list',
+  rule: 'blocked by your site rules',
 };
 const category = new URLSearchParams(location.search).get('category') ?? '';
 const url = decodeURIComponent(location.hash.slice(1));

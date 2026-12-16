@@ -42,6 +42,38 @@ describe('blocked sites', () => {
     assert.match(url, /bet365/);
   });
 
+  test('a popup from an agent tab that opens a blocked site is caught too', async () => {
+    await a.call('navigate', { url: server.url('/index.html') });
+    await a.raw('javascript_tool', { action: 'javascript_exec', text: 'window.open("https://www.pokerstars.com/", "_blank"); 1' });
+    const tab = await waitFor(async () => {
+      const ctx = await a.call('tabs_context_mcp', {});
+      return ctx.structured.tabs.find(t => /blocked\.html/.test(t.url) && /pokerstars/.test(t.url));
+    }, { message: 'popup redirected to the blocked page' });
+    assert.ok(tab);
+    await a.call('tabs_close_mcp', { tabId: tab.tabId });
+  });
+
+  test('a page script cannot press the Resume button on a stopped agent', async () => {
+    await a.call('navigate', { url: server.url('/index.html') });
+    await a.call('computer', { action: 'screenshot' });
+    // The page schedules every kind of fake click it can on the indicator, then the user stops the agent.
+    await a.call('javascript_tool', { action: 'javascript_exec', text: `setTimeout(() => {
+      const host = document.querySelector('[data-aic-indicator]');
+      host?.click();
+      host?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      const el = document.elementFromPoint(innerWidth / 2, innerHeight - 30);
+      el?.click();
+      el?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      host?.shadowRoot?.querySelector('button')?.click();
+    }, 700); 1` });
+    await a.debug('stop');
+    await sleep(1500);
+    const r = await a.raw('computer', { action: 'screenshot' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /stopped/);
+    await a.debug('resume');
+  });
+
   test('user tabs are not affected by the agent block rules', async () => {
     const { structured } = await a.debug('open-user-tab', { url: 'about:blank' });
     assert.ok(structured.tabId);

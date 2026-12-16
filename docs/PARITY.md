@@ -54,7 +54,7 @@ Status as of version 0.1 (2026-12-15). "Tested" means an automated test in `test
 ## Known gaps and differences
 
 - `find` uses heuristics, not a model.
-- Blocked categories and risky-action checks are pattern lists; treat them as guard rails, not guarantees.
+- Blocked categories and risky-action checks are pattern lists; treat them as guard rails, not guarantees. `javascript_tool` can click without the risky-action check; turn it off for the strictest setup.
 - The browser shows Chrome's "Agent in Chrome started debugging this browser" bar while an agent is attached, like Claude in Chrome. Cancel stops all agents.
 - No side panel chat, no remote browsers.
 - Coordinates inside cross-origin iframes work for clicks; `read_page` refs are better for typing into them.

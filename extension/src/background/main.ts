@@ -7,7 +7,7 @@ import { bridge } from './bridge';
 import { detachLeftoverDebuggers, setUserCanceledHandler } from './cdp';
 import { onNavigated, setStopped } from './indicator';
 import { forgetTab } from './page';
-import { answerQuestion, pendingQuestion, startQuestion, updateBlockRules } from './policy';
+import { answerQuestion, blockedBy, pendingQuestion, startQuestion, updateBlockRules } from './policy';
 import { deleteTask, listTasks, onAlarm, onSpawned, runTask, syncAlarms, upsertTask } from './scheduler';
 import { sessions, type Session } from './sessions';
 import { getDeviceId, getSettings, saveSettings } from './settings';
@@ -269,6 +269,31 @@ chrome.webNavigation.onCompleted.addListener(details => {
 });
 
 chrome.tabs.onRemoved.addListener(tabId => forgetTab(tabId));
+
+// Backstop for the network block rules: a brand-new agent tab (a popup, say) can start loading
+// before the rules include its tab id. Catch blocked sites at navigation time too.
+async function enforceBlock(tabId: number, url: string): Promise<void> {
+  let owner = sessions.ownerOf(tabId);
+  if (!owner) {
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+    owner = tab?.openerTabId !== undefined ? sessions.ownerOf(tab.openerTabId) : undefined;
+  }
+  if (!owner)
+    return;
+  const block = await blockedBy(url);
+  if (!block)
+    return;
+  const page = chrome.runtime.getURL(`ui/blocked.html?category=${encodeURIComponent(block.category)}`);
+  await chrome.tabs.update(tabId, { url: `${page}#${url}` }).catch(() => {});
+}
+chrome.webNavigation.onBeforeNavigate.addListener(d => {
+  if (d.frameId === 0)
+    void enforceBlock(d.tabId, d.url);
+});
+chrome.webNavigation.onCommitted.addListener(d => {
+  if (d.frameId === 0 && !d.url.startsWith(chrome.runtime.getURL('')))
+    void enforceBlock(d.tabId, d.url);
+});
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.settings) {

@@ -63,6 +63,9 @@ Content scripts cannot map an `<iframe>` element to its extension frame id (`chr
 - **"Ask" sites and browser confirmations** open `ui/confirm.html` as an extension popup window. Only the user can answer it: pages cannot script extension pages, and agents cannot open them because restricted URLs are refused.
 - **Risky actions** are classified by the target's accessible name, value, title and id. Enter is checked against what it would trigger: a form's submit button, or a Send button near a chat box.
 - **Stop** sets a flag on the session. Every tool except a few read-only ones fails until it is cleared. Cancel on Chrome's debugging bar (`canceled_by_user` on detach) stops every session.
+- A blocked site can also be reached by a brand-new tab (a popup) before the network rules include its id. A navigation listener catches that case and sends the tab to the blocked page.
+- The Stop/Resume pill and the recorder ignore untrusted (script-made) events, so a page cannot resume a stopped agent or put fake steps into a recording.
+- Limits by design: `javascript_tool` runs with the page's own powers, so it can click anything without the risky-action check (it can be turned off). The socket is protected by file permissions (0700 directory, 0600 socket), so any process running as the same user can drive the browser, like any local automation tool.
 - The `_debug` tool used by the tests only works when the native host was started with `AIC_TEST_MODE=1` in the browser's environment, which only the test harness sets.
 
 ## Scheduled tasks

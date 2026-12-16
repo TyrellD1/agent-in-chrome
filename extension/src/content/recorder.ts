@@ -93,6 +93,8 @@
   const clickable = 'a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[onclick],[tabindex]';
 
   document.addEventListener('click', event => {
+    if (!event.isTrusted)
+      return;
     const raw = event.composedPath()[0] as Element;
     if (!(raw instanceof Element) || pill.contains(raw))
       return;
@@ -111,25 +113,37 @@
     send({ kind: 'click', target: target(el) });
   }, true);
 
-  document.addEventListener('change', event => {
-    const el = event.composedPath()[0] as Element;
-    if (!(el instanceof Element))
-      return;
+  const recordedValues = new WeakMap<Element, string>();
+  function recordField(el: Element): void {
     if (el.tagName === 'SELECT') {
       const s = el as HTMLSelectElement;
       send({ kind: 'select', target: target(el), value: s.selectedOptions[0]?.text ?? s.value, field: el.getAttribute('name') ?? undefined });
     } else if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit'].includes((el as HTMLInputElement).type))) {
       const input = el as HTMLInputElement;
+      // Enter records the field first; the change event that follows on blur would repeat it.
+      if (recordedValues.get(el) === input.value)
+        return;
+      recordedValues.set(el, input.value);
       send({ kind: 'fill', target: target(el), value: input.type === 'password' ? '' : input.value, field: el.getAttribute('name') ?? el.id ?? undefined });
     }
+  }
+
+  document.addEventListener('change', event => {
+    if (!event.isTrusted)
+      return;
+    const el = event.composedPath()[0] as Element;
+    if (el instanceof Element)
+      recordField(el);
   }, true);
 
   document.addEventListener('keydown', event => {
+    if (!event.isTrusted)
+      return;
     if (event.key !== 'Enter' && event.key !== 'Escape')
       return;
     const el = event.composedPath()[0] as Element;
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+      recordField(el);
     send({ kind: 'key', key: event.key, target: el instanceof Element ? target(el) : undefined });
   }, true);
 

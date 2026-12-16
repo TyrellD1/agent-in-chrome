@@ -7,8 +7,9 @@ The tab ownership and tab group design (one owner per tab, a tab group per
 session, ownership changes in one place, claiming popups opened by owned tabs)
 follows Microsoft's Playwright browser extension
 (https://github.com/microsoft/playwright, packages/extension), which is
-licensed under the Apache License, Version 2.0. No Playwright source code is
-copied; the implementation is new.
+licensed under the Apache License, Version 2.0. The implementation is new; a
+few small idioms follow Playwright's (for example, detaching debuggers left
+over from a previous service worker).
 
 GIF encoding uses gifenc by Matt DesLauriers (https://github.com/mattdesl/gifenc),
 MIT License. It is bundled into dist/extension/background.js.

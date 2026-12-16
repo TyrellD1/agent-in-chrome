@@ -11,12 +11,14 @@ agent ──MCP stdio──▶ aic mcp ──unix socket──▶ aic native-hos
 
 Status: version 0.1. 114 automated tests pass against throwaway headless Chromium 159, and the 70 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
 
+Agent in Chrome is an independent project. It is not affiliated with or endorsed by Anthropic or Google.
+
 ## Install (Linux, Chromium)
 
 You need Node 20 or newer and Chromium (Chrome, Brave and Edge work too).
 
 ```sh
-git clone git@github.com:TyrellD1/agent-in-chrome.git ~/projects/agent-in-chrome
+git clone https://github.com/TyrellD1/agent-in-chrome.git ~/projects/agent-in-chrome
 cd ~/projects/agent-in-chrome
 npm ci && npm run build
 scripts/install-omarchy.sh          # asks before each step; --dry-run shows what it would do
@@ -69,7 +71,7 @@ aic help
 ### Sessions and tab groups
 
 - Each MCP server process is one session. Each CLI session name is one session too (default `cli`).
-- A session's first tab opens in a new, unfocused window by default (setting: open in your current window instead). Later tabs, and popups its pages open, join its group.
+- A session's first tab opens in the browser window you used last, in the session's own tab group, and comes to the front once (Chrome never draws a tab opened in the background, so it could not be captured). A new window opens only when no browser window is open. Setting: give each session its own new window instead. Later tabs, and popups its pages open, join its group.
 - When a session ends, its group turns grey with a ✓ and the tabs stay. `aic mcp --resume` takes the group back for a new session with the same name; CLI sessions do this on their own.
 - Drag one of your own tabs into an agent's group to hand it over. Drag it out to take it back.
 - Pages opened with `window.open(..., 'width=…')` become normal tabs in the agent's group, so they get input on Wayland/Hyprland. Background agent tabs get focus emulation, so clicks are not dropped.

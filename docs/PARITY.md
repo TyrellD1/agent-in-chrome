@@ -58,6 +58,6 @@ Status as of version 0.1 (2026-12-15). "Tested" means an automated test in `test
 - The browser shows Chrome's "Agent in Chrome started debugging this browser" bar while an agent is attached, like Claude in Chrome. Cancel stops all agents.
 - No side panel chat, no remote browsers.
 - Coordinates inside cross-origin iframes work for clicks; `read_page` refs are better for typing into them.
-- With placement "tab" (agent tabs in your own window), a new agent tab becomes the active tab, like Claude in Chrome. Chrome never draws a tab opened in the background, so it could not be captured. The default placement gives each agent its own window.
+- A session's first tab opens in your last-used window and becomes the active tab, like Claude in Chrome. Chrome never draws a tab opened in the background, so it could not be captured. The "new window" setting gives each session its own window instead.
 - Agents may not open local files (`file://`) or browser pages (`chrome://`, `about:` other than `about:blank`).
 - Not yet run in Tyrell's own Chromium profile. Tests ran in throwaway Chromium instances, headless and headed on Hyprland.

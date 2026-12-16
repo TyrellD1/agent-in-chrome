@@ -249,6 +249,7 @@ $('t-save').addEventListener('click', async () => {
   const schedule = type === 'daily' ? { type, time }
     : type === 'weekly' ? { type, time, day: Number(($('t-day') as HTMLSelectElement).value) }
     : type === 'interval' ? { type, minutes: Number(($('t-minutes') as HTMLInputElement).value) || 60 }
+    : type === 'manual' ? { type }
     : { type, at: new Date(($('t-at') as HTMLInputElement).value).toISOString() };
   const name = ($('t-name') as HTMLInputElement).value.trim();
   const agent = ($('t-agent') as HTMLInputElement).value.trim();
@@ -272,7 +273,7 @@ async function renderTasks(): Promise<void> {
     toggle.addEventListener('click', async () => { await send({ type: 'aic-task-save', task: { ...t, enabled: !t.enabled } }); void renderTasks(); });
     const del = h('button', { class: 'danger' }, 'Delete');
     del.addEventListener('click', async () => { await send({ type: 'aic-task-delete', id: t.id }); void renderTasks(); });
-    const when = t.schedule.type === 'daily' ? `every day at ${t.schedule.time}` : t.schedule.type === 'weekly' ? `every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][t.schedule.day]} at ${t.schedule.time}` : t.schedule.type === 'interval' ? `every ${t.schedule.minutes} min` : `once at ${new Date(t.schedule.at).toLocaleString()}`;
+    const when = t.schedule.type === 'daily' ? `every day at ${t.schedule.time}` : t.schedule.type === 'weekly' ? `every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][t.schedule.day]} at ${t.schedule.time}` : t.schedule.type === 'interval' ? `every ${t.schedule.minutes} min` : t.schedule.type === 'manual' ? 'shortcut (runs when you start it)' : `once at ${new Date(t.schedule.at).toLocaleString()}`;
     box.append(h('div', { class: 'card' },
       h('div', { class: 'row spread' }, h('strong', {}, t.name), h('div', { class: 'row' }, run, toggle, del)),
       h('p', { class: 'small muted' }, `${t.agent} · ${when}${t.enabled && t.nextRun ? ` · next ${new Date(t.nextRun).toLocaleString()}` : t.enabled ? '' : ' · paused'}`),

@@ -3,11 +3,12 @@
 
 import { bridge } from '../bridge';
 import { setStopped } from '../indicator';
-import { answerQuestion } from '../policy';
+import { answerQuestion, askUser } from '../policy';
 import { sessions } from '../sessions';
 import { saveSettings } from '../settings';
 import { text, ToolError } from '../util';
 import { startRecording, stopRecording } from '../workflows';
+import { listTasks, runTask, upsertTask } from '../scheduler';
 import type { ToolFn } from './common';
 
 let lastQuestion: string | undefined;
@@ -64,6 +65,35 @@ export const debugTool: ToolFn = async (ctx, args) => {
     case 'ungroup-tab':
       await chrome.tabs.ungroup(Number(args.tabId));
       return text('ungrouped');
+    case 'task-save': {
+      const task = await upsertTask(args.task);
+      return text(JSON.stringify(task), task);
+    }
+    case 'task-run':
+      await runTask(String(args.id));
+      return text('started');
+    case 'tasks': {
+      const tasks = await listTasks();
+      const alarms = await chrome.alarms.getAll();
+      return text(JSON.stringify(tasks), { tasks, alarms });
+    }
+    case 'capture-visible': {
+      // Unlike the agent's screenshots, this includes the indicator overlay. For visual checks.
+      const tab = await chrome.tabs.get(Number(args.tabId));
+      await chrome.tabs.update(tab.id!, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      await new Promise(r => setTimeout(r, Number(args.delay ?? 400)));
+      const data = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      return { content: [{ type: 'image', data: data.split(',')[1], mimeType: 'image/png' }] };
+    }
+    case 'ask': {
+      void askUser({ kind: 'action', title: String(args.title ?? 'Allow agent to buy something?'), detail: String(args.detail ?? 'The agent wants to click "Buy now" on shop.example.'), buttons: [['allow', 'Allow'], ['deny', 'Deny']] }).catch(() => {});
+      return text('asked');
+    }
+    case 'windows': {
+      const wins = await chrome.windows.getAll({ populate: true });
+      return text(JSON.stringify(wins.map(w => ({ id: w.id, type: w.type, tabs: w.tabs?.map(t => ({ id: t.id, url: t.url })) }))), wins.map(w => ({ id: w.id, type: w.type, tabs: w.tabs?.map(t => ({ id: t.id, url: t.url })) })));
+    }
     case 'frame-ids': {
       const [r] = await chrome.scripting.executeScript({
         target: { tabId: Number(args.tabId) },

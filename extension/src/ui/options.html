@@ -65,7 +65,7 @@
   </section>
 
   <section id="view-tasks" hidden>
-    <p class="muted small">At the set time, the native host starts an agent with your prompt; the agent works in its own tab group. Agents are defined in <code>~/.config/agent-in-chrome/agents.json</code> (see docs). Tasks run only while this browser is open.</p>
+    <p class="muted small">At the set time, or when you start a shortcut from the toolbar button, the native host starts an agent with your prompt; the agent works in its own tab group. Agents are defined in <code>~/.config/agent-in-chrome/agents.json</code> (see docs). Tasks run only while this browser is open.</p>
     <div class="card">
       <div class="grid2">
         <label>Name <input type="text" id="t-name" style="flex: 1"></label>
@@ -78,6 +78,7 @@
           <option value="weekly">Every week on</option>
           <option value="interval">Every N minutes</option>
           <option value="once">Once at</option>
+          <option value="manual">Only when I start it (shortcut)</option>
         </select>
         <select id="t-day">
           <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option>

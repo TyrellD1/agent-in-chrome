@@ -37,6 +37,25 @@ async function refresh(): Promise<void> {
     card.append(head);
     box.append(card);
   }
+  const { tasks } = await send({ type: 'aic-tasks' });
+  const shortcuts = (tasks as any[]).filter(t => t.schedule.type === 'manual');
+  $('shortcuts-box').hidden = !shortcuts.length;
+  const list = $('shortcuts');
+  list.textContent = '';
+  for (const t of shortcuts) {
+    const run = el('button', {}, 'Run');
+    run.addEventListener('click', async () => {
+      run.textContent = 'Starting…';
+      await send({ type: 'aic-task-run', id: t.id });
+      setTimeout(() => void refresh(), 1000);
+    });
+    const row = el('div', { class: 'card sess' });
+    row.style.justifyContent = 'space-between';
+    const label = el('div');
+    label.append(el('strong', {}, t.name), el('div', { class: 'muted small' }, `${t.agent}${t.lastResult ? ' · ' + String(t.lastResult).slice(0, 60) : ''}`));
+    row.append(label, run);
+    list.append(row);
+  }
   const record = $('record') as HTMLButtonElement;
   record.textContent = status.recording ? `Stop (${status.recording.steps} steps)` : 'Record';
 }

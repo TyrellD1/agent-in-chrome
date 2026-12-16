@@ -8,7 +8,9 @@ export type Schedule =
   | { type: 'once'; at: string }
   | { type: 'daily'; time: string }
   | { type: 'weekly'; day: number; time: string }
-  | { type: 'interval'; minutes: number };
+  | { type: 'interval'; minutes: number }
+  /** A shortcut: runs only when the user starts it from the toolbar popup or settings. */
+  | { type: 'manual' };
 
 export interface Task {
   id: string;
@@ -62,6 +64,8 @@ export function nextRun(schedule: Schedule, from = Date.now()): number | undefin
     }
     case 'interval':
       return from + Math.max(1, schedule.minutes) * 60_000;
+    case 'manual':
+      return undefined;
   }
 }
 
@@ -70,12 +74,12 @@ export async function syncAlarms(): Promise<void> {
   const tasks = await listTasks();
   const alarms = await chrome.alarms.getAll();
   for (const alarm of alarms) {
-    if (alarm.name.startsWith(PREFIX) && !tasks.some(t => t.enabled && PREFIX + t.id === alarm.name))
+    if (alarm.name.startsWith(PREFIX) && !tasks.some(t => t.enabled && t.schedule.type !== 'manual' && PREFIX + t.id === alarm.name))
       await chrome.alarms.clear(alarm.name);
   }
   let changed = false;
   for (const task of tasks) {
-    if (!task.enabled)
+    if (!task.enabled || task.schedule.type === 'manual')
       continue;
     const existing = alarms.find(a => a.name === PREFIX + task.id);
     const when = existing?.scheduledTime ?? nextRun(task.schedule);

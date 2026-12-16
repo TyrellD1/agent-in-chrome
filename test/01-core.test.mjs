@@ -80,6 +80,20 @@ describe('tabs and sessions', () => {
     }, { message: 'ungrouped tab to leave the session' });
   });
 
+  test('ungrouping the only tab of a session gives it back to the user', async () => {
+    const solo = await connect(browser, { name: 'solo' });
+    try {
+      const created = await solo.call('tabs_create_mcp', { url: server.url('/index.html') });
+      const tabId = created.structured.tabId;
+      await solo.debug('ungroup-tab', { tabId });
+      await waitFor(async () => !(await solo.call('tabs_context_mcp', {})).structured.tabs.some(t => t.tabId === tabId), { message: 'the last tab left the session' });
+      const r = await solo.raw('computer', { action: 'screenshot', tabId });
+      assert.equal(r.isError, true);
+    } finally {
+      solo.close();
+    }
+  });
+
   test('tabs_close_mcp closes only session tabs', async () => {
     const created = await a.call('tabs_create_mcp', { url: 'about:blank' });
     const tabId = created.structured?.tabId;

@@ -67,6 +67,8 @@ export type ClientToHost =
   | { type: 'hello'; id: number; client: ClientInfo; session: SessionSpec }
   | { type: 'call'; id: number; tool: string; args: Record<string, unknown> }
   | { type: 'info'; id: number }
+  /** The agent gave up on its running call (MCP notifications/cancelled, or ESC in Claude Code). No reply. */
+  | { type: 'cancel'; id: number }
   | { type: 'pair'; id: number; client: ClientInfo; session: SessionSpec; timeoutMs: number };
 
 export type HostToClient =

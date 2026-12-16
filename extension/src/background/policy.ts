@@ -12,7 +12,7 @@ export interface Block { category: string; label: string; domain: string }
 
 export async function blockedBy(url: string): Promise<Block | null> {
   const host = hostnameOf(url);
-  if (!host || !/^https?:/.test(url))
+  if (!host || !/^https?:/i.test(url.trim()))
     return null;
   const settings = await getSettings();
   const rule = settings.siteRules.find(r => matchesPattern(url, host, r.pattern));
@@ -41,7 +41,7 @@ export async function checkSite(session: Session, url: string): Promise<void> {
     throw new ToolError(`${hostnameOf(url)} is blocked for agents (${block.label}). The user can change this in the Agent in Chrome settings; do not try to reach it another way.`, 'blocked_site');
   }
   const host = hostnameOf(url);
-  if (!host || !/^https?:/.test(url))
+  if (!host || !/^https?:/i.test(url.trim()))
     return;
   const settings = await getSettings();
   const rule = settings.siteRules.find(r => matchesPattern(url, host, r.pattern));
@@ -86,14 +86,15 @@ export function classifyRisk(text: string): { kind: string; verb: string; matche
  * Holds an action whose target looks risky. In "agent-confirm" mode the agent must repeat the call with
  * confirm: true (after asking its user). In "browser-confirm" mode the user answers in the browser.
  */
-export async function checkRisk(session: Session, target: { text: string; role: string }, what: string, confirmed: boolean): Promise<void> {
+export async function checkRisk(session: Session, target: { text: string; role: string; unreadable?: boolean }, what: string, confirmed: boolean): Promise<void> {
   const settings = await getSettings();
-  if (settings.riskyActions === 'off' || !target.text)
+  if (settings.riskyActions === 'off')
     return;
-  const risk = classifyRisk(target.text);
+  // When the target cannot be read (a frame that refuses scripts), hold rather than guess.
+  const risk = classifyRisk(target.text) ?? (target.unreadable ? { kind: 'unknown', verb: 'do something that could not be checked', matched: 'the target could not be read' } : null);
   if (!risk)
     return;
-  const label = target.text.slice(0, 80);
+  const label = (target.text || 'unknown element').slice(0, 80);
   if (settings.riskyActions === 'agent-confirm') {
     if (confirmed)
       return;
@@ -181,10 +182,18 @@ chrome.windows.onRemoved.addListener(windowId => {
 
 const RULE_BASE = 1000;
 
-export async function updateBlockRules(tabIds: number[]): Promise<void> {
+// Updates run one after another: two at once would each try to add the same rule ids.
+let rulesQueue: Promise<void> = Promise.resolve();
+
+export function updateBlockRules(tabIds: number[]): Promise<void> {
+  const next = rulesQueue.then(() => writeBlockRules(tabIds));
+  rulesQueue = next.catch(() => {});
+  return next;
+}
+
+async function writeBlockRules(tabIds: number[]): Promise<void> {
   const settings = await getSettings();
-  const existing = await chrome.declarativeNetRequest.getSessionRules();
-  const removeRuleIds = existing.filter(r => r.id >= RULE_BASE && r.id < RULE_BASE + 100).map(r => r.id);
+  const removeRuleIds = Array.from({ length: 100 }, (_, i) => RULE_BASE + i);
   const addRules: chrome.declarativeNetRequest.Rule[] = [];
   if (tabIds.length) {
     const allowed = settings.siteRules.filter(r => r.action !== 'block' && !r.pattern.includes('://')).map(r => r.pattern.replace(/^\*\./, ''));
@@ -213,7 +222,35 @@ export async function updateBlockRules(tabIds: number[]): Promise<void> {
           resourceTypes: [chrome.declarativeNetRequest.ResourceType.MAIN_FRAME],
         },
       });
+      // Blocked sites embedded in a page (an iframe) do not load either.
+      addRules.push({
+        id: id++,
+        priority: 1,
+        action: { type: chrome.declarativeNetRequest.RuleActionType.BLOCK },
+        condition: { requestDomains: domains, tabIds, resourceTypes: [chrome.declarativeNetRequest.ResourceType.SUB_FRAME] },
+      });
     }
+    // A host name ending in a dot ("bank.com.") is the same site but slips past domain lists.
+    // Real sites never need it, so agent tabs may not load such addresses at all.
+    addRules.push({
+      id: id++,
+      priority: 2,
+      action: {
+        type: chrome.declarativeNetRequest.RuleActionType.REDIRECT,
+        redirect: { regexSubstitution: `${chrome.runtime.getURL('ui/blocked.html')}?category=rule#\\0` },
+      },
+      condition: {
+        regexFilter: '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$',
+        tabIds,
+        resourceTypes: [chrome.declarativeNetRequest.ResourceType.MAIN_FRAME],
+      },
+    });
+    addRules.push({
+      id: id++,
+      priority: 2,
+      action: { type: chrome.declarativeNetRequest.RuleActionType.BLOCK },
+      condition: { regexFilter: '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$', tabIds, resourceTypes: [chrome.declarativeNetRequest.ResourceType.SUB_FRAME] },
+    });
   }
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules }).catch(error => {
     console.warn('Agent in Chrome: cannot update block rules', error);

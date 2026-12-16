@@ -32,7 +32,6 @@ const confirm = {
 export const TOOLS: ToolDef[] = [
   {
     name: 'tabs_context_mcp',
-    readOnly: true,
     description: 'List the tabs in this session\'s tab group, with ids, titles and URLs. Call it once before other browser tools so you know which tabs exist. Each agent session has its own tab group and can only see and use its own tabs. With createIfEmpty, a session with no tabs gets a new window with a fresh tab in its group.',
     inputSchema: {
       type: 'object',
@@ -223,7 +222,7 @@ export const TOOLS: ToolDef[] = [
         action: { type: 'string', enum: ['start_recording', 'stop_recording', 'export', 'clear'] },
         tabId,
         download: { type: 'boolean', description: 'For export: save it through the browser\'s downloads instead of writing the file directly.' },
-        filename: { type: 'string', description: 'For export: file name or absolute path (default recording-<timestamp>.gif).' },
+        filename: { type: 'string', description: 'For export: file name (default recording-<timestamp>.gif). It is saved in the Agent in Chrome downloads folder; the result gives the full path.' },
         coordinate: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'For export: drop the GIF onto the page element at this point, like a drag and drop upload.' },
         options: {
           type: 'object',

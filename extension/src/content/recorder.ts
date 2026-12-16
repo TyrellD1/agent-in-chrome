@@ -114,6 +114,19 @@
   }, true);
 
   const recordedValues = new WeakMap<Element, string>();
+  /** Passwords, card numbers, security codes and one-time codes are never stored in a recording. */
+  function isSecret(input: HTMLInputElement): boolean {
+    if (input.type === 'password')
+      return true;
+    const auto = (input.getAttribute('autocomplete') ?? '').toLowerCase();
+    if (/cc-|one-time-code|current-password|new-password/.test(auto))
+      return true;
+    const hint = `${input.name} ${input.id} ${input.getAttribute('aria-label') ?? ''} ${input.placeholder}`.toLowerCase();
+    if (/card|cvc|cvv|csc|security code|iban|ssn|social security|otp|one.time|verification code|2fa|passcode|pin\b/.test(hint))
+      return true;
+    // A long run of digits looks like a card or account number.
+    return /^[\d\s-]{12,}$/.test(input.value) && input.value.replace(/\D/g, '').length >= 12;
+  }
   function recordField(el: Element): void {
     if (el.tagName === 'SELECT') {
       const s = el as HTMLSelectElement;
@@ -124,7 +137,7 @@
       if (recordedValues.get(el) === input.value)
         return;
       recordedValues.set(el, input.value);
-      send({ kind: 'fill', target: target(el), value: input.type === 'password' ? '' : input.value, field: el.getAttribute('name') ?? el.id ?? undefined });
+      send({ kind: 'fill', target: target(el), value: isSecret(input) ? '' : input.value, field: el.getAttribute('name') ?? el.id ?? undefined });
     }
   }
 

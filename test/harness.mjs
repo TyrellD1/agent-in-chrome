@@ -318,6 +318,8 @@ export function startMcp(browser, args = [], env = {}) {
     notify(method, params) {
       proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
     },
+    /** Id of the most recent request. */
+    get lastId() { return seq; },
     close() {
       proc.stdin.end();
       return new Promise(r => { if (proc.exitCode !== null) r(); else proc.on('exit', r); });

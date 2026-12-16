@@ -1264,10 +1264,22 @@ interface Item { depth: number; line?: string; frame?: string }
   }
 
   /** Facts about the element at a point or ref, for risky-action checks and GIF labels. */
-  function target(ref: string | null, x?: number, y?: number): { text: string; role: string; form?: string } {
+  function target(ref: string | null, x?: number, y?: number): { text: string; role: string; form?: string; frame?: { token: string; x: number; y: number } } {
     let el: Element | null = ref ? elFor(ref) : deepElementFromPoint(x ?? 0, y ?? 0);
     if (!el)
       return { text: '', role: '' };
+    // A point inside an iframe: the background asks the child frame what is under the point.
+    if (!ref && (el.tagName === 'IFRAME' || el.tagName === 'FRAME')) {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      const left = r.left + el.clientLeft + parseFloat(s.paddingLeft || '0');
+      const top = r.top + el.clientTop + parseFloat(s.paddingTop || '0');
+      return {
+        text: [el.getAttribute('title') ?? '', el.getAttribute('name') ?? '', el.id].join(' ').trim(),
+        role: 'iframe',
+        frame: { token: tokenFor(el), x: (x ?? 0) - left, y: (y ?? 0) - top },
+      };
+    }
     el = el.closest('a[href],button,input,[role=button],[role=link],[role=menuitem],summary') ?? el;
     const role = roleOf(el);
     const form = el.closest('form');
@@ -1283,12 +1295,19 @@ interface Item { depth: number; line?: string; frame?: string }
    * field submits its form (so the form's submit button counts), and in a chat box Enter often
    * presses the nearby Send button.
    */
-  function enterTarget(): { text: string; role: string } {
+  function enterTarget(): { text: string; role: string; frame?: { token: string } } {
     const el = deepActiveElement();
     if (!el || el === document.body || el === document.documentElement)
       return { text: '', role: '' };
+    // Focus is inside an iframe (a rich text editor, a chat widget): ask that frame.
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME')
+      return { text: [el.getAttribute('title') ?? '', el.getAttribute('name') ?? ''].join(' ').trim(), role: 'iframe', frame: { token: tokenFor(el) } };
     const input = el as HTMLInputElement;
     const isTextField = el.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'file', 'range', 'color'].includes(input.type);
+    if (isTextField && !input.form) {
+      // A search or chat box outside a form: Enter usually presses a button next to it.
+      return nearbySendButton(el) ?? messageBox(el);
+    }
     if (isTextField) {
       const form = input.form;
       if (!form)
@@ -1302,19 +1321,40 @@ interface Item { depth: number; line?: string; frame?: string }
       return { text: formText, role: 'form' };
     }
     if (el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable) {
-      let node: Element | null = el;
-      for (let i = 0; node && i < 5; i++) {
-        node = node.parentElement;
-        const buttons = node ? Array.from(node.querySelectorAll('button, [role=button], input[type=submit]')).slice(0, 12) : [];
-        const send = buttons.find(b => /\b(send|post|reply|submit|publish|comment|tweet)\b|enviar|publicar|responder/i.test(`${nameOf(b, roleOf(b))} ${b.getAttribute('type') === 'submit' ? 'submit' : ''}`));
-        if (send) {
-          const t = target(refFor(send));
-          return { text: t.text, role: t.role || 'button' };
-        }
-      }
-      return { text: '', role: '' };
+      // A message box: Enter usually sends. With no Send button in sight, describe the box itself,
+      // so a chat box ("Message #general") still counts as sending.
+      return nearbySendButton(el) ?? messageBox(el);
     }
     return target(refFor(el));
+  }
+
+  /** A text box with no button next to it. In a chat ("Message #general", "Write a reply") Enter sends. */
+  function messageBox(el: Element): { text: string; role: string } {
+    const label = clean([nameOf(el, roleOf(el)), el.getAttribute('placeholder') ?? '', el.getAttribute('aria-placeholder') ?? '', el.getAttribute('data-placeholder') ?? ''].join(' '), 80);
+    const role = roleOf(el) || 'textbox';
+    if (/\b(message|messages|chat|reply|comment|dm|write to)\b|mensaje|escribe/i.test(label))
+      return { text: `send message (Enter in "${label}")`, role };
+    return { text: label, role };
+  }
+
+  function nearbySendButton(el: Element): { text: string; role: string } | undefined {
+    const box = el.getBoundingClientRect();
+    // Only buttons right next to the box count, not any button elsewhere on the page.
+    const near = (b: Element) => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && Math.abs((r.top + r.bottom) / 2 - (box.top + box.bottom) / 2) < box.height / 2 + 120 && r.left < box.right + 300 && r.right > box.left - 300;
+    };
+    let node: Element | null = el;
+    for (let i = 0; node && i < 5; i++) {
+      node = node.parentElement;
+      const buttons = node ? Array.from(node.querySelectorAll('button, [role=button], input[type=submit]')).slice(0, 12) : [];
+      const send = buttons.find(b => near(b) && /\b(send|post|reply|submit|publish|comment|tweet|search)\b|enviar|publicar|responder/i.test(`${nameOf(b, roleOf(b))} ${b.getAttribute('type') === 'submit' ? 'submit' : ''}`));
+      if (send) {
+        const t = target(refFor(send));
+        return { text: t.text, role: t.role || 'button' };
+      }
+    }
+    return undefined;
   }
 
   /** For workflow replay: find the element that best matches a recorded description. */

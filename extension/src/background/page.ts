@@ -1,7 +1,8 @@
 // Calls into the page agent (content/page-agent.ts), which runs in the extension's isolated world
 // in each frame of an owned tab. It is injected on demand, only into the session's own tabs.
 
-import { sleep, ToolError } from './util';
+import { tabIsOwned } from './cdp';
+import { sleep, ToolError, withTimeout } from './util';
 
 const AGENT_FILE = 'content/page-agent.js';
 
@@ -20,13 +21,17 @@ export function parseRef(input: unknown): ParsedRef {
 }
 
 export async function ensureAgent(tabId: number, frameIds?: number[]): Promise<void> {
+  if (!tabIsOwned(tabId))
+    throw new ToolError(`Tab ${tabId} is no longer in this session.`, 'not_owned');
   try {
-    await chrome.scripting.executeScript({
+    await withTimeout(chrome.scripting.executeScript({
       target: frameIds ? { tabId, frameIds } : { tabId, allFrames: true },
       files: [AGENT_FILE],
       injectImmediately: true,
-    });
+    }), 20_000, 'The page did not respond within 20 seconds (it may be frozen or busy).');
   } catch (error: any) {
+    if (error instanceof ToolError)
+      throw error;
     const message = String(error?.message ?? error);
     if (message.includes('Cannot access') || message.includes('cannot be scripted'))
       throw new ToolError(`This page cannot be read by extensions (${message}). Navigate to a normal web page.`, 'restricted');
@@ -46,16 +51,21 @@ export function forgetTab(tabId: number): void {
 }
 
 export async function callFrame<T = any>(tabId: number, frameId: number, method: string, ...args: unknown[]): Promise<T> {
+  if (!tabIsOwned(tabId))
+    throw new ToolError(`Tab ${tabId} is no longer in this session (the user may have taken it back). Call tabs_context_mcp.`, 'not_owned');
   for (let attempt = 0; attempt < 2; attempt++) {
     let results: chrome.scripting.InjectionResult<any>[];
     try {
-      results = await chrome.scripting.executeScript({
+      // A page stuck in a loop never answers; give up so the session's later calls can run.
+      results = await withTimeout(chrome.scripting.executeScript({
         target: { tabId, frameIds: [frameId] },
         func: agentCall,
         args: [method, args, frameId === 0 ? refCounters.get(tabId) ?? 0 : 0, frameId],
         injectImmediately: true,
-      });
+      }), 30_000, 'The page did not respond within 30 seconds (it may be frozen or busy).');
     } catch (error: any) {
+      if (error instanceof ToolError)
+        throw error;
       const message = String(error?.message ?? error);
       if (message.includes('No frame with id') || message.includes('Frame with ID'))
         throw new ToolError('That frame is gone (the page changed). Read the page again to get fresh refs.', 'stale_ref');

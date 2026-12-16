@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Checkout</title>
+<style>body{margin:0;font:16px sans-serif} iframe{border:0;width:400px;height:120px;margin:40px}</style></head>
+<body>
+<h1>Checkout</h1>
+<iframe id="pay" title="Secure payment frame" src="/risky-inner.html"></iframe>
+<div><textarea id="chat" aria-label="Message #general" rows="2" onkeydown="if(event.key==='Enter'&&event.ctrlKey){event.preventDefault();document.getElementById('st').textContent='SENT'}"></textarea></div>
+<div><input id="note" aria-label="Note"></div>
+<p id="st"></p>
+</body></html>

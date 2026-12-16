@@ -70,7 +70,9 @@ export function capLines(output: string, maxChars: number, hint: string): string
 
 export function hostnameOf(url: string | undefined): string {
   try {
-    return new URL(url ?? '').hostname;
+    // "www.example.com." is the same site as "www.example.com"; drop the trailing dot so site
+    // rules and blocked categories still match.
+    return new URL(url ?? '').hostname.replace(/\.+$/, '');
   } catch {
     return '';
   }
@@ -82,7 +84,11 @@ const RESTRICTED_PREFIXES = ['chrome://', 'chrome-extension://', 'devtools://', 
 export function isRestrictedUrl(url: string | undefined): boolean {
   if (!url)
     return false;
-  if (RESTRICTED_PREFIXES.some(p => url.startsWith(p)))
+  const lower = url.trim().toLowerCase();
+  if (RESTRICTED_PREFIXES.some(p => lower.startsWith(p)))
+    return true;
+  // about:blank and about:srcdoc are ordinary empty pages; other about: pages are browser pages.
+  if (lower.startsWith('about:') && !/^about:(blank|srcdoc)\b/.test(lower))
     return true;
   const host = hostnameOf(url);
   return host === 'chromewebstore.google.com' || (host === 'chrome.google.com' && url.includes('/webstore'));

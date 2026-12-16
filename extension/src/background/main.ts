@@ -34,7 +34,8 @@ async function browserInfo(): Promise<BrowserInfo> {
     userAgent: ua,
     extensionVersion: chrome.runtime.getManifest().version,
     protocolVersion: PROTOCOL_VERSION,
-    sessions: sessions.all().map(s => ({ id: s.id, name: s.title, tabs: s.tabs.size, connected: s.clients.size > 0 })),
+    // MCP session ids are not published: knowing one would let another program join that session.
+    sessions: sessions.all().map(s => ({ id: s.spec.persistent ? s.id : '', name: s.title, tabs: s.tabs.size, connected: s.clients.size > 0 })),
   };
 }
 
@@ -75,6 +76,13 @@ async function onOpen(cid: number, msg: ClientToHost): Promise<void> {
 }
 
 async function onCall(cid: number, msg: ClientToHost): Promise<void> {
+  if (msg.type === 'cancel') {
+    // Not queued: the running call checks this between steps.
+    const s = clientSessions.get(cid);
+    if (s)
+      s.cancelGen++;
+    return;
+  }
   if (msg.type !== 'call')
     return;
   const session = clientSessions.get(cid);
@@ -142,22 +150,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const handle = async (): Promise<unknown> => {
     switch (message.type) {
       case 'aic-stop': {
-        const targets = message.sessionId ? sessions.all().filter(s => s.id === message.sessionId) : sessions.all();
-        for (const s of targets) {
-          s.stopped = 'the user pressed Stop';
-          await setStopped(s);
+        if (message.sessionId) {
+          const s = sessions.sessions.get(message.sessionId);
+          if (s) {
+            sessions.stopSession(s, 'the user pressed Stop');
+            await setStopped(s);
+          }
+        } else {
+          sessions.stopAll('the user pressed Stop all');
+          for (const s of sessions.all())
+            await setStopped(s);
         }
-        sessions.changed();
         return { ok: true };
       }
       case 'aic-resume': {
         if (!fromExtensionPage && !sender.tab)
           return { ok: false };
-        for (const s of sessions.all().filter(s => !message.sessionId || s.id === message.sessionId)) {
-          s.stopped = undefined;
-          await setStopped(s);
+        if (message.sessionId) {
+          const s = sessions.sessions.get(message.sessionId);
+          if (s) {
+            sessions.resumeSession(s);
+            await setStopped(s);
+          }
+        } else {
+          sessions.resumeAll();
+          for (const s of sessions.all())
+            await setStopped(s);
         }
-        sessions.changed();
         return { ok: true };
       }
       case 'aic-record':
@@ -236,11 +255,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command === 'stop-agents') {
-    for (const s of sessions.all()) {
-      s.stopped = 'the user pressed the stop shortcut';
+    sessions.stopAll('the user pressed the stop shortcut');
+    for (const s of sessions.all())
       await setStopped(s);
-    }
-    sessions.changed();
   } else if (command === 'toggle-recording') {
     if (recordingState())
       await stopRecording();

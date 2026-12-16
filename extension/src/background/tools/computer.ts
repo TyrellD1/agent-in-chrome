@@ -2,12 +2,12 @@ import type { Content } from '../../../../src/shared/protocol';
 import { debuggerFor } from '../cdp';
 import { moveCursor, showWorking } from '../indicator';
 import { click, drag, moveMouse, parseModifiers, pressChord, typeText, wheel } from '../input';
-import { callFrame, ensureAgent, parseRef, resolveRefPoint } from '../page';
+import { callFrame, childFrames, ensureAgent, parseRef, resolveRefPoint } from '../page';
 import { checkRisk } from '../policy';
 import { capture, currentFrame, frameFor, fromCss, rememberShot, resizeImage, screenshot, toCss, viewport, type Frame } from '../screenshots';
 import { getSettings } from '../settings';
 import { result, sleep, text, ToolError } from '../util';
-import { bringToFrontIfOwnWindow, settleAfterAction, useTab, type Ctx, type ToolFn } from './common';
+import { bringToFrontIfOwnWindow, checkContinue, settleAfterAction, useTab, type Ctx, type ToolFn } from './common';
 
 interface Point { x: number; y: number; desc?: string; covered?: string; frame: Frame; shown: [number, number] }
 
@@ -36,19 +36,50 @@ async function describeAt(tabId: number, x: number, y: number): Promise<string> 
   }
 }
 
-async function riskTarget(tabId: number, args: Record<string, any>, point?: { x: number; y: number }): Promise<{ text: string; role: string }> {
+type RiskTarget = { text: string; role: string; unreadable?: boolean };
+type FrameHop = { text: string; role: string; frame?: { token: string; x?: number; y?: number } };
+
+/** Follows a point or the focus down through iframes to the element that will get the input. */
+async function followFrames(tabId: number, method: 'target' | 'enterTarget', point?: { x: number; y: number }): Promise<RiskTarget> {
+  let frameId = 0;
+  let r = await callFrame<FrameHop>(tabId, 0, method, ...(method === 'target' ? [null, point!.x, point!.y] : []));
+  const outer: string[] = [];
+  for (let depth = 0; r.frame && depth < 4; depth++) {
+    outer.push(r.text);
+    const child = (await childFrames(tabId, frameId)).get(r.frame.token);
+    if (child === undefined)
+      return { text: outer.join(' ').trim(), role: 'iframe', unreadable: true };
+    frameId = child;
+    r = await callFrame<FrameHop>(tabId, frameId, method, ...(method === 'target' ? [null, r.frame.x, r.frame.y] : []));
+  }
+  // The iframe's own title ("Secure payment input frame") counts too.
+  return { text: [...outer, r.text].join(' ').trim(), role: r.role };
+}
+
+async function riskTarget(tabId: number, args: Record<string, any>, point?: { x: number; y: number; covered?: string }): Promise<RiskTarget> {
   try {
     if (args.ref) {
       const { frameId, ref } = parseRef(args.ref);
-      return await callFrame(tabId, frameId, 'target', ref);
+      const own = await callFrame<RiskTarget>(tabId, frameId, 'target', ref);
+      // Something else covers the element and will take the click; check that too.
+      if (point?.covered) {
+        const top = await followFrames(tabId, 'target', point);
+        return { text: `${own.text} ${top.text}`.trim(), role: top.role || own.role, unreadable: top.unreadable };
+      }
+      return own;
     }
     if (point)
-      return await callFrame(tabId, 0, 'target', null, point.x, point.y);
-  } catch {}
+      return await followFrames(tabId, 'target', point);
+  } catch (error: any) {
+    if (error?.code === 'not_owned' || error?.code === 'restricted')
+      throw error;
+    return { text: '', role: '', unreadable: true };
+  }
   return { text: '', role: '' };
 }
 
 export const computer: ToolFn = async (ctx, args) => {
+  checkContinue(ctx);
   const action = String(args.action ?? '');
   switch (action) {
     case 'screenshot': return await doScreenshot(ctx, args);
@@ -62,7 +93,11 @@ export const computer: ToolFn = async (ctx, args) => {
     case 'scroll_to': return await doScrollTo(ctx, args);
     case 'wait': {
       const seconds = Math.min(30, Math.max(0, Number(args.duration ?? 1)));
-      await sleep(seconds * 1000);
+      const end = Date.now() + seconds * 1000;
+      while (Date.now() < end) {
+        checkContinue(ctx);
+        await sleep(Math.min(100, end - Date.now()));
+      }
       return text(`Waited ${seconds} second(s).`);
     }
     default:
@@ -178,7 +213,10 @@ async function doType(ctx: Ctx, args: Record<string, any>) {
   void showWorking(ctx.session, tabId);
   await ensureAgent(tabId, [0]).catch(() => {});
   const before = await focusedInfo(tabId);
-  await typeText(tabId, args.text);
+  // A line break in the text presses Enter, which can send or submit.
+  if (/[\r\n]/.test(args.text))
+    await checkRisk(ctx.session, await focusedTarget(tabId), 'type a line break (Enter) into', args.confirm === true);
+  await typeText(tabId, args.text, () => checkContinue(ctx));
   ctx.effect = { tabId, kind: 'type' };
   const where = before.focused ? ` into ${before.focused}` : '';
   const warn = before.focused ? '' : ' Nothing seemed to have focus (unless it is inside a frame); click the field first if the text did not appear.';
@@ -192,16 +230,25 @@ async function doKey(ctx: Ctx, args: Record<string, any>) {
   const tabId = await useTab(ctx, args);
   await bringToFrontIfOwnWindow(ctx.session, tabId);
   const chords = keys.split(/\s+/);
-  if (chords.some(c => /^(enter|return|kp_enter|space)$/i.test(c))) {
-    const target = await focusedTarget(tabId);
-    await checkRisk(ctx.session, target, `press ${keys} on`, args.confirm === true);
-  }
   const repeat = Math.min(100, Math.max(1, Math.round(Number(args.repeat ?? 1))));
   const before = (await chrome.tabs.get(tabId)).url;
   void showWorking(ctx.session, tabId);
+  const checked = new Set<string>();
   for (let i = 0; i < repeat; i++) {
-    for (const chord of chords)
+    for (const chord of chords) {
+      checkContinue(ctx);
+      // Enter or Space with any modifier (ctrl+Enter sends in many apps). Check what has focus right
+      // before the press, since an earlier key such as Tab may have moved it.
+      if (/(^|\+)(enter|return|kp_enter|space|numpadenter)$/i.test(chord)) {
+        const target = await focusedTarget(tabId);
+        const key = `${target.text}|${target.unreadable ? 1 : 0}`;
+        if (!checked.has(key)) {
+          await checkRisk(ctx.session, target, `press ${chord} on`, args.confirm === true);
+          checked.add(key);
+        }
+      }
       await pressChord(tabId, chord);
+    }
   }
   ctx.effect = { tabId, kind: 'key' };
   const d = debuggerFor(tabId);
@@ -209,11 +256,13 @@ async function doKey(ctx: Ctx, args: Record<string, any>) {
   return text(`Pressed ${keys}${repeat > 1 ? ` ${repeat} times` : ''}.${after}`);
 }
 
-async function focusedTarget(tabId: number): Promise<{ text: string; role: string }> {
+async function focusedTarget(tabId: number): Promise<RiskTarget> {
   try {
-    return await callFrame(tabId, 0, 'enterTarget');
-  } catch {
-    return { text: '', role: '' };
+    return await followFrames(tabId, 'enterTarget');
+  } catch (error: any) {
+    if (error?.code === 'not_owned')
+      throw error;
+    return { text: '', role: '', unreadable: error?.code !== 'restricted' };
   }
 }
 

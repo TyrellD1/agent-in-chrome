@@ -25,6 +25,10 @@ export class AgentBridge {
     this.session = new BrowserSession(client, spec, selector ?? process.env.AIC_BROWSER);
   }
 
+  cancel(): void {
+    this.session.cancel();
+  }
+
   async call(tool: string, args: Record<string, unknown>): Promise<ToolResult> {
     try {
       switch (tool) {
@@ -134,11 +138,19 @@ export class AgentBridge {
   }
 }
 
+/**
+ * Files from the browser go to the downloads folder (~/Downloads/agent-in-chrome by default), under a
+ * plain file name. A requested name keeps only its last part, so a page or agent cannot write
+ * anywhere else, and an existing file is never overwritten.
+ */
 function resolveOutputPath(suggested: string, requested?: string): string {
-  const name = requested ? expandHome(requested) : suggested;
-  if (path.isAbsolute(name))
-    return name;
-  return path.join(downloadsDir(), name);
+  const base = path.basename(String(requested || suggested)).replace(/[\x00-\x1f]/g, '').replace(/^\.+/, '') || path.basename(suggested) || 'download';
+  const dir = downloadsDir();
+  let target = path.join(dir, base);
+  const ext = path.extname(base);
+  for (let i = 2; fs.existsSync(target); i++)
+    target = path.join(dir, `${base.slice(0, base.length - ext.length)}-${i}${ext}`);
+  return target;
 }
 
 /** file_upload: read the files here, where the paths make sense, and send their bytes. */

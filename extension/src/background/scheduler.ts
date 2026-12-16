@@ -2,6 +2,7 @@
 // with a prompt. The agent then drives the browser through the normal tools, in its own session.
 
 import { bridge } from './bridge';
+import { sessions } from './sessions';
 import { newId } from './util';
 
 export type Schedule =
@@ -144,7 +145,9 @@ export async function runTask(id: string): Promise<void> {
   if (!task)
     return;
   task.lastRun = Date.now();
-  if (!bridge.connected) {
+  if (sessions.globalStop) {
+    task.lastResult = `Not run: agents are stopped (${sessions.globalStop}). Resume them from the toolbar button.`;
+  } else if (!bridge.connected) {
     task.lastResult = 'Not run: the native host is not connected.';
   } else {
     task.lastResult = 'Starting…';

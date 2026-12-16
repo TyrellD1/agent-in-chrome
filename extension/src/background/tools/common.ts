@@ -3,7 +3,8 @@ import { debuggerFor } from '../cdp';
 import { dialogError } from '../input';
 import type { Session } from '../sessions';
 import { sessions } from '../sessions';
-import { isRestrictedUrl, sleep, ToolError } from '../util';
+import { blockedBy, checkSite } from '../policy';
+import { hostnameOf, isRestrictedUrl, sleep, ToolError } from '../util';
 
 export interface Ctx {
   session: Session;
@@ -11,6 +12,16 @@ export interface Ctx {
   inBatch?: boolean;
   /** Filled by tools for GIF frames and the indicator. */
   effect?: { tabId?: number; x?: number; y?: number; x2?: number; y2?: number; kind?: string };
+  /** session.cancelGen when the call started. */
+  cancelGen?: number;
+}
+
+/** Throws when the user pressed Stop, or the agent cancelled this call, so long actions end early. */
+export function checkContinue(ctx: Ctx): void {
+  if (ctx.session.stopped)
+    throw new ToolError(`The user stopped this agent session in the browser (${ctx.session.stopped}). The action was cut short.`, 'stopped');
+  if (ctx.cancelGen !== undefined && ctx.session.cancelGen !== ctx.cancelGen)
+    throw new ToolError('The call was cancelled.', 'cancelled');
 }
 
 export type ToolFn = (ctx: Ctx, args: Record<string, any>) => Promise<ToolResult>;
@@ -23,6 +34,13 @@ export async function useTab(ctx: Ctx, args: Record<string, any>, options: { all
     const tab = await chrome.tabs.get(tabId);
     if (isRestrictedUrl(tab.url))
       throw new ToolError(`Tab ${tabId} shows ${tab.url}, which browser extensions may not control. Navigate it to a normal web page first.`, 'restricted');
+    // A blocked site that reached the tab some other way (a link, a redirect, the user dragged the
+    // tab in) stays off limits, and with the "ask" policy a new site reached by a link is asked about
+    // before the agent can read or act on it.
+    const block = await blockedBy(tab.url ?? '');
+    if (block)
+      throw new ToolError(`Tab ${tabId} shows ${hostnameOf(tab.url)}, which is blocked for agents (${block.label}). Navigate it elsewhere or close it.`, 'blocked_site');
+    await checkSite(ctx.session, tab.url ?? '');
   }
   const d = debuggerFor(tabId);
   if (!options.allowDialog && d.dialog)

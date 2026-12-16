@@ -11,6 +11,7 @@ import { gifCreator } from './gif';
 import { find, getPageText, readPage } from './read';
 import { handleDialog, navigate, resizeWindow, sessionEnd, sessionInfo, tabsClose, tabsContext, tabsCreate } from './tabs';
 import { makeWorkflowRun, workflowGet, workflowsList } from './workflows';
+import { checkContinue } from './common';
 import { debugTool } from './debug';
 
 const browserBatch: ToolFn = async (ctx, args) => {
@@ -23,7 +24,8 @@ const browserBatch: ToolFn = async (ctx, args) => {
     const name = String(item.name ?? '');
     if (name === 'browser_batch')
       throw new ToolError('browser_batch cannot be nested.', 'bad_args');
-    const r = await runTool(ctx.session, name, item.input ?? {}, { inBatch: true });
+    checkContinue(ctx);
+    const r = await runTool(ctx.session, name, item.input ?? {}, { inBatch: true, cancelGen: ctx.cancelGen });
     content.push({ type: 'text', text: `[${i + 1}/${actions.length}] ${name}${item.input?.action ? ` ${item.input.action}` : ''}:` });
     content.push(...r.content);
     if (r.isError) {
@@ -55,14 +57,14 @@ const TOOLS: Record<string, ToolFn> = {
   browser_batch: browserBatch,
   workflows_list: workflowsList,
   workflow_get: workflowGet,
-  workflow_run: makeWorkflowRun((ctx, name, args) => runTool(ctx.session, name, args, { inBatch: true })),
+  workflow_run: makeWorkflowRun((ctx, name, args) => { checkContinue(ctx); return runTool(ctx.session, name, args, { inBatch: true, cancelGen: ctx.cancelGen }); }),
   _session_info: sessionInfo,
   _session_end: sessionEnd,
   _debug: debugTool,
 };
 
 /** Tools that work while a session is stopped. */
-const ALWAYS_ALLOWED = new Set(['tabs_context_mcp', '_session_info', '_session_end', '_debug', 'read_console_messages', 'read_network_requests', 'workflows_list', 'workflow_get', 'gif_creator']);
+const ALWAYS_ALLOWED = new Set(['tabs_context_mcp', '_session_info', '_session_end', '_debug', 'read_console_messages', 'read_network_requests', 'workflows_list', 'workflow_get']);
 /** Tools whose effect is worth a GIF frame. */
 const VISUAL = new Set(['computer', 'navigate', 'form_input', 'tabs_create_mcp', 'file_upload', 'upload_image', 'handle_dialog']);
 
@@ -70,13 +72,14 @@ export function hasTool(name: string): boolean {
   return name in TOOLS;
 }
 
-async function runTool(session: Session, name: string, args: Record<string, any>, options: { inBatch?: boolean } = {}): Promise<ToolResult> {
+async function runTool(session: Session, name: string, args: Record<string, any>, options: { inBatch?: boolean; cancelGen?: number } = {}): Promise<ToolResult> {
   const fn = TOOLS[name];
   if (!fn)
     return errorResult(new ToolError(`Unknown tool "${name}".`));
-  if (session.stopped && !ALWAYS_ALLOWED.has(name))
+  const gifWindDown = name === 'gif_creator' && (args?.action === 'stop_recording' || args?.action === 'clear');
+  if (session.stopped && !ALWAYS_ALLOWED.has(name) && !gifWindDown)
     return errorResult(new ToolError(`The user stopped this agent session in the browser (${session.stopped}). Do not continue with browser actions; ask your user what to do. They can resume it from the Agent in Chrome toolbar button.`, 'stopped'));
-  const ctx: Ctx = { session, inBatch: options.inBatch };
+  const ctx: Ctx = { session, inBatch: options.inBatch, cancelGen: options.cancelGen ?? session.cancelGen };
   const started = Date.now();
   session.lastActivity = started;
   let r: ToolResult;

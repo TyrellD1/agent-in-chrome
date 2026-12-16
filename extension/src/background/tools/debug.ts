@@ -32,11 +32,17 @@ export const debugTool: ToolFn = async (ctx, args) => {
       return text(JSON.stringify({ tabs: out, windows }), { tabs: out, windows });
     }
     case 'stop':
-      ctx.session.stopped = 'the user pressed Stop';
+      sessions.stopSession(ctx.session, 'the user pressed Stop');
       await setStopped(ctx.session);
       return text('stopped');
+    case 'stop-all':
+      sessions.stopAll('the user pressed Stop all');
+      return text('stopped all');
+    case 'resume-all':
+      sessions.resumeAll();
+      return text('resumed all');
     case 'resume':
-      ctx.session.stopped = undefined;
+      sessions.resumeSession(ctx.session);
       await setStopped(ctx.session);
       return text('resumed');
     case 'settings':

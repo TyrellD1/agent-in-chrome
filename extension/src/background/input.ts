@@ -166,9 +166,10 @@ export async function pressChord(tabId: number, chord: string): Promise<void> {
 }
 
 /** Types text into the focused element, one key per character where the keyboard has it. */
-export async function typeText(tabId: number, text: string): Promise<void> {
+export async function typeText(tabId: number, text: string, beforeEach?: () => void): Promise<void> {
   const d = debuggerFor(tabId);
   for (const ch of Array.from(text)) {
+    beforeEach?.();
     if (d.dialog)
       throw dialogError(d);
     const key = keyForChar(ch);

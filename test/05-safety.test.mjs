@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { connect, refOf, sleep, startBrowser, startServer, textOf, waitFor } from './harness.mjs';
+import { connect, refOf, sleep, startBrowser, startMcp, startServer, textOf, waitFor } from './harness.mjs';
 
 let server, browser, a, admin;
 
@@ -74,6 +74,23 @@ describe('blocked sites', () => {
     await a.debug('resume');
   });
 
+  test('a host name with a trailing dot is still blocked', async () => {
+    const r = await a.raw('navigate', { url: 'https://www.paypal.com./signin' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /blocked for agents/);
+    const upper = await a.raw('navigate', { url: 'HTTPS://WWW.PAYPAL.COM/' });
+    assert.equal(upper.isError, true);
+    assert.match(textOf(upper), /blocked for agents/);
+  });
+
+  test('local files and browser pages cannot be opened', async () => {
+    for (const url of ['file:///etc/passwd', 'about:settings', 'CHROME://settings']) {
+      const r = await a.raw('navigate', { url });
+      assert.equal(r.isError, true, url);
+      assert.match(textOf(r), /may not open/, url);
+    }
+  });
+
   test('user tabs are not affected by the agent block rules', async () => {
     const { structured } = await a.debug('open-user-tab', { url: 'about:blank' });
     assert.ok(structured.tabId);
@@ -112,6 +129,15 @@ describe('blocked sites', () => {
       // Approved for this session: no second question.
       const third = await a.call('navigate', { url: server.url('/index.html') });
       assert.match(textOf(third), /Fixture home/);
+      // A link (here, a script) takes the tab to a new site: the next tool asks before reading it.
+      await a.call('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(server.url('/article.html').replace('127.0.0.1', 'localhost'))}; 1` });
+      await waitFor(async () => (await currentUrl()).includes('localhost'), { message: 'tab on the new host' });
+      const read = a.raw('get_page_text', {});
+      await sleep(500);
+      await admin.debug('answer', { answer: 'deny' });
+      const refused = await read;
+      assert.equal(refused.isError, true);
+      assert.match(textOf(refused), /did not allow/);
     } finally {
       await a.debug('settings', { settings: { sitePolicy: 'allow' } });
     }
@@ -153,6 +179,53 @@ describe('risky actions', () => {
     assert.equal(r.isError, true);
     assert.match(textOf(r), /Held for confirmation/);
     assert.notEqual(await js('document.getElementById("st").textContent'), 'PAID');
+  });
+
+  test('a line break typed into a payment form is held like Enter', async () => {
+    const snap = await a.text('read_page', { filter: 'interactive' });
+    await a.call('computer', { action: 'left_click', ref: refOf(snap, /textbox "Card number"/) });
+    const r = await a.raw('computer', { action: 'type', text: '4242\n' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /Held for confirmation/);
+    assert.notEqual(await js('document.getElementById("st").textContent'), 'PAID');
+  });
+
+  test('Enter in a search box is not held', async () => {
+    const snap = await a.text('read_page', { filter: 'interactive' });
+    await a.call('computer', { action: 'left_click', ref: refOf(snap, /textbox "Search"/) });
+    await a.call('computer', { action: 'key', text: 'Enter' });
+    assert.equal(await js('document.getElementById("st").textContent'), 'searched');
+  });
+
+  test('ctrl+Enter in a chat box is held', async () => {
+    await a.call('navigate', { url: server.url('/risky-frame.html') });
+    const snap = await a.text('read_page', { filter: 'interactive' });
+    await a.call('computer', { action: 'left_click', ref: refOf(snap, /textbox "Message #general"/) });
+    const r = await a.raw('computer', { action: 'key', text: 'ctrl+Enter' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /Held for confirmation/);
+    assert.equal(await js('document.getElementById("st").textContent'), '');
+  });
+
+  test('Tab then Enter is checked against the element Tab moves to', async () => {
+    const snap = await a.text('read_page', { filter: 'interactive' });
+    await a.call('computer', { action: 'left_click', ref: refOf(snap, /textbox "Note"/) });
+    // shift+Tab goes back to the chat box, so the Enter after it is checked there.
+    const r = await a.raw('computer', { action: 'key', text: 'shift+Tab ctrl+Enter' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /Held for confirmation/);
+  });
+
+  test('a click by coordinate on a risky button inside an iframe is held', async () => {
+    const rect = JSON.parse(await js('JSON.stringify(document.getElementById("pay").getBoundingClientRect())'));
+    const shot = await a.call('computer', { action: 'screenshot' });
+    const k = Number(/(\d+)x\d+/.exec(textOf(shot))[1]) / Number(await js('innerWidth'));
+    const r = await a.raw('computer', { action: 'left_click', coordinate: [Math.round((rect.left + 150) * k), Math.round((rect.top + 40) * k)] });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /Held for confirmation/);
+    assert.match(textOf(r), /purchase/i);
+    assert.equal(await js('document.getElementById("st").textContent'), '');
+    await a.call('navigate', { url: server.url('/risky.html') });
   });
 
   test('browser-confirm: the user answers in the browser', async () => {
@@ -211,5 +284,68 @@ describe('stop button and indicator', () => {
     assert.ok(other);
     await a.debug('resume');
     await a.call('computer', { action: 'screenshot' });
+  });
+
+  test('Stop survives the agent reconnecting with the same session', async () => {
+    const b = await connect(browser, { name: 'latch' });
+    await b.call('tabs_context_mcp', { createIfEmpty: true });
+    await b.debug('stop');
+    b.close();
+    // The session ends 3 s after its last client leaves; come back after that.
+    await sleep(3800);
+    const again = await connect(browser, { name: 'latch', id: b.spec.id });
+    try {
+      const r = await again.raw('computer', { action: 'screenshot' });
+      assert.equal(r.isError, true);
+      assert.match(textOf(r), /stopped/);
+      await again.debug('resume');
+      const ok = await again.raw('tabs_context_mcp', { createIfEmpty: true });
+      assert.equal(ok.isError ?? false, false);
+    } finally {
+      again.close();
+    }
+  });
+
+  test('Stop all also stops sessions that start later, until resumed', async () => {
+    await a.debug('stop-all');
+    const late = await connect(browser, { name: 'late' });
+    try {
+      const r = await late.raw('tabs_create_mcp', { url: server.url('/index.html') });
+      assert.equal(r.isError, true);
+      assert.match(textOf(r), /stopped/);
+    } finally {
+      await a.debug('resume-all');
+      late.close();
+    }
+    await a.call('computer', { action: 'screenshot' });
+  });
+
+  test('a stopped session cannot export a GIF onto the page', async () => {
+    await a.debug('stop');
+    const r = await a.raw('gif_creator', { action: 'export', coordinate: [10, 10] });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /stopped/);
+    const clear = await a.raw('gif_creator', { action: 'clear' });
+    assert.equal(clear.isError ?? false, false);
+    await a.debug('resume');
+  });
+
+  test('ESC in the agent (MCP cancel) ends a running call early', async () => {
+    const mcp = startMcp(browser, ['--session', 'cancel']);
+    try {
+      await mcp.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cancel-test', version: '0' } });
+      await mcp.request('tools/call', { name: 'tabs_context_mcp', arguments: { createIfEmpty: true } });
+      const started = Date.now();
+      const pending = mcp.request('tools/call', { name: 'computer', arguments: { action: 'wait', duration: 20 } });
+      const id = mcp.lastId;
+      await sleep(800);
+      mcp.notify('notifications/cancelled', { requestId: id, reason: 'user pressed ESC' });
+      const reply = await pending;
+      assert.ok(Date.now() - started < 8000, 'ended well before the 20 s wait');
+      assert.equal(reply.result.isError, true);
+      assert.match(reply.result.content[0].text, /cancelled/);
+    } finally {
+      await mcp.close();
+    }
   });
 });

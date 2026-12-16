@@ -83,8 +83,13 @@ export class TabDebugger {
       await chrome.debugger.attach({ tabId: this.tabId }, '1.3');
     } catch (error: any) {
       const message = String(error?.message ?? error);
-      if (!message.includes('Already attached'))
+      if (!/already attached/i.test(message))
         throw new ToolError(`Cannot control tab ${this.tabId}: ${message}`);
+      // Either this extension attached before its service worker restarted (then commands work),
+      // or DevTools or another extension holds the tab.
+      const ours = await chrome.debugger.sendCommand({ tabId: this.tabId }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false);
+      if (!ours)
+        throw new ToolError(`Cannot control tab ${this.tabId}: DevTools or another extension is debugging it. Close DevTools on that tab and try again.`);
     }
     if (this.disposed) {
       await chrome.debugger.detach({ tabId: this.tabId }).catch(() => {});
@@ -177,7 +182,7 @@ export class TabDebugger {
         }
         this.network.set(params.requestId, {
           id: params.requestId,
-          url: params.request?.url ?? '',
+          url: String(params.request?.url ?? '').slice(0, 2000),
           method: params.request?.method ?? 'GET',
           type: params.type ?? 'Other',
           start: Date.now(),
@@ -238,6 +243,11 @@ export class TabDebugger {
   }
 
   private pushConsole(entry: ConsoleEntry): void {
+    // A page can log huge strings; keep each entry small so the service worker cannot run out of memory.
+    if (entry.text.length > 4000)
+      entry.text = `${entry.text.slice(0, 4000)}… (${entry.text.length} characters)`;
+    if (entry.source && entry.source.length > 500)
+      entry.source = entry.source.slice(0, 500);
     this.console.push(entry);
     if (this.console.length > MAX_CONSOLE)
       this.console.splice(0, this.console.length - MAX_CONSOLE);
@@ -298,10 +308,23 @@ export function formatRemoteObject(o: any): string {
 
 const debuggers = new Map<number, TabDebugger>();
 let onUserCanceled: (() => void) | undefined;
+let isOwned: (tabId: number) => boolean = () => false;
+
+/** The session manager says which tabs belong to some agent session. Only those get a debugger. */
+export function setOwnershipCheck(check: (tabId: number) => boolean): void {
+  isOwned = check;
+}
+
+export function tabIsOwned(tabId: number): boolean {
+  return isOwned(tabId);
+}
 
 export function debuggerFor(tabId: number): TabDebugger {
   let d = debuggers.get(tabId);
   if (!d || d.disposed) {
+    // A tool call still running after the user took the tab back must not attach to it again.
+    if (!isOwned(tabId))
+      throw new ToolError(`Tab ${tabId} is no longer in this session (the user may have taken it back). Call tabs_context_mcp.`, 'not_owned');
     d = new TabDebugger(tabId);
     debuggers.set(tabId, d);
   }

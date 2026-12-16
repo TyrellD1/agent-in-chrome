@@ -141,6 +141,12 @@ export class Connection extends EventEmitter {
     });
   }
 
+  /** Sends a message that gets no reply. */
+  notify(message: DistributiveOmit<ClientToHost, 'id'>): void {
+    if (!this.closed)
+      this.socket.write(JSON.stringify({ ...message, id: this.nextId++ }) + '\n');
+  }
+
   close(): void {
     this.socket.end();
     this.socket.destroy();
@@ -179,6 +185,11 @@ export class BrowserSession {
   select(selector: string | undefined): void {
     this.selector = selector;
     this.disconnect();
+  }
+
+  /** Asks the browser to stop the call that is running now. */
+  cancel(): void {
+    this.connection?.notify({ type: 'cancel' });
   }
 
   disconnect(): void {

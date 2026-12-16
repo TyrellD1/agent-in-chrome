@@ -61,6 +61,9 @@ function checkScheme(url: string): void {
     throw new ToolError('javascript: URLs are not allowed. Use javascript_tool to run code.', 'bad_args');
   if (isRestrictedUrl(url))
     throw new ToolError(`Agents may not open browser pages like ${url}.`, 'restricted');
+  // Local files can hold anything (keys, documents); agents may not open them.
+  if (/^\s*file:/i.test(url))
+    throw new ToolError('Agents may not open local files (file:// URLs). Use file_upload to give a page a file.', 'restricted');
 }
 
 export const navigate: ToolFn = async (ctx, args) => {

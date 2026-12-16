@@ -29,6 +29,7 @@ export interface McpOptions {
 export async function runMcpServer(options: McpOptions): Promise<void> {
   let bridge: AgentBridge | undefined;
   let clientName = 'mcp';
+  const inFlight = new Set<unknown>();
 
   const out = (message: unknown) => process.stdout.write(JSON.stringify(message) + '\n');
   const reply = (id: unknown, result: unknown) => out({ jsonrpc: '2.0', id, result });
@@ -68,7 +69,11 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
           return;
         }
         case 'notifications/initialized':
+          return;
         case 'notifications/cancelled':
+          // Calls run one at a time per session, so the running call is the one being cancelled.
+          if (bridge && inFlight.has(params?.requestId))
+            bridge.cancel();
           return;
         case 'ping':
           reply(id, {});
@@ -90,7 +95,8 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
             fail(id, -32602, `Unknown tool: ${name}`);
             return;
           }
-          const result = await getBridge().call(name, params?.arguments ?? {});
+          inFlight.add(id);
+          const result = await getBridge().call(name, params?.arguments ?? {}).finally(() => inFlight.delete(id));
           reply(id, {
             content: result.content.map(item => item.type === 'file' ? { type: 'text', text: `[file ${item.filename}]` } : item),
             isError: result.isError ?? false,

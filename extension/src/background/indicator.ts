@@ -1,7 +1,7 @@
 // The "agent is working" indicator: a glow around the page, a moving cursor and a Stop pill.
 // Injected only into the session's own tabs, and only while the agent is active.
 
-import type { Session } from './sessions';
+import { sessions, type Session } from './sessions';
 import { getSettings } from './settings';
 
 const IDLE_AFTER_MS = 6000;
@@ -35,7 +35,7 @@ async function ensure(tabId: number): Promise<boolean> {
 export async function showWorking(session: Session, tabId: number, label?: string): Promise<void> {
   if (!(await getSettings()).indicator)
     return;
-  if (!(await ensure(tabId)))
+  if (sessions.ownerOf(tabId) !== session || !(await ensure(tabId)))
     return;
   await send(tabId, {
     op: 'show',

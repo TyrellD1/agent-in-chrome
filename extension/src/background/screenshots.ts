@@ -5,7 +5,7 @@
 import { debuggerFor } from './cdp';
 import type { Session, Shot } from './sessions';
 import { getSettings } from './settings';
-import { base64ToBytes, blobToBase64, newId, ToolError } from './util';
+import { base64ToBytes, blobToBase64, newId, ToolError, withTimeout } from './util';
 
 export interface Viewport { width: number; height: number; scrollX: number; scrollY: number; dpr: number }
 
@@ -57,7 +57,8 @@ export function fromCss(frame: Frame, x: number, y: number): [number, number] {
 }
 
 async function hideIndicator(tabId: number, hidden: boolean): Promise<void> {
-  await chrome.tabs.sendMessage(tabId, { type: 'aic-indicator', op: hidden ? 'hide-for-capture' : 'restore' }, { frameId: 0 }).catch(() => {});
+  // The page answers after its next frame, which never comes in a hidden tab; do not wait long.
+  await withTimeout(chrome.tabs.sendMessage(tabId, { type: 'aic-indicator', op: hidden ? 'hide-for-capture' : 'restore' }, { frameId: 0 }), 600, 'indicator').catch(() => {});
 }
 
 interface CaptureOptions {

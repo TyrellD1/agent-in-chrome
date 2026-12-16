@@ -5,12 +5,13 @@
 
 import { SESSION_COLORS } from '../../../src/shared/protocol';
 import type { GroupColor, SessionSpec } from '../../../src/shared/protocol';
-import { debuggerFor, disposeDebugger, existingDebugger } from './cdp';
+import { debuggerFor, disposeDebugger, existingDebugger, setOwnershipCheck } from './cdp';
 import { getSettings } from './settings';
-import { isRestrictedUrl, sleep, ToolError } from './util';
+import { isRestrictedUrl, sleep, ToolError, withTimeout } from './util';
 
 export const DONE_PREFIX = '✓ ';
 const STORAGE_KEY = 'sessions';
+const STOP_KEY = 'aic-stop-latch';
 
 export interface Shot {
   id: string;
@@ -45,6 +46,8 @@ export class Session {
   clients = new Set<number>();
   agent?: string;
   stopped?: string;
+  /** Bumped when the agent cancels its running call; long actions check it between steps. */
+  cancelGen = 0;
   lastActivity = Date.now();
   createdAt = Date.now();
   queue: Promise<unknown> = Promise.resolve();
@@ -65,7 +68,8 @@ export class Session {
   /** Runs tool calls of one session one at a time, so their input events do not mix. */
   run<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.queue.then(fn, fn);
-    this.queue = next.catch(() => {});
+    // A call that hangs (agents give up after 180 s) must not block every later call.
+    this.queue = withTimeout(next, 200_000, 'stuck').catch(() => {});
     return next;
   }
 }
@@ -106,6 +110,7 @@ class SessionManager {
       const title = this.uniqueTitle(spec.name);
       const color = spec.color && spec.color !== 'grey' && SESSION_COLORS.includes(spec.color) ? spec.color : this.freeColor();
       session = new Session(spec, title, color);
+      session.stopped = this.stopReasonFor(session);
       this.sessions.set(spec.id, session);
       if (spec.resume)
         await this.resumeGroup(session);
@@ -158,7 +163,8 @@ class SessionManager {
   private async resumeGroup(session: Session): Promise<void> {
     const groups = await chrome.tabGroups.query({});
     const owned = new Set(this.all().map(s => s.groupId).filter(id => id !== undefined));
-    const matches = groups.filter(g => !owned.has(g.id) && (g.title === DONE_PREFIX + session.name || (g.color === 'grey' && g.title === session.name)));
+    // Only groups this extension marked as finished ("✓ name"), never a group the user made.
+    const matches = groups.filter(g => !owned.has(g.id) && g.title === DONE_PREFIX + session.name);
     if (matches.length !== 1)
       return;
     const group = matches[0];
@@ -290,6 +296,9 @@ class SessionManager {
         tab = win.tabs[0];
         windowId = win.id;
       } else {
+        // Placement "tab": the agent works in the user's window, like Claude in Chrome. The new tab
+        // must be shown once: Chrome never renders a tab that was opened in the background, so it
+        // could not be captured.
         const last = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => undefined);
         tab = await chrome.tabs.create({ url, windowId: last?.id, active: !options.background });
       }
@@ -377,6 +386,7 @@ class SessionManager {
   // ── Chrome events ──
 
   installListeners(): void {
+    setOwnershipCheck(tabId => this.owners.has(tabId));
     chrome.tabs.onCreated.addListener(tab => {
       // Popups and links opened in a new tab belong to the opener's session.
       const owner = tab.openerTabId !== undefined ? this.owners.get(tab.openerTabId) : undefined;
@@ -433,7 +443,9 @@ class SessionManager {
       return;
     if (groupOwner) {
       this.claim(tabId, groupOwner, { group: false });
-    } else if (owner && owner.groupId !== undefined) {
+    } else if (owner && (owner.groupId === undefined || tab.groupId !== owner.groupId)) {
+      // The user dragged the tab out of the agent's group, or ungrouped it. When it was the group's
+      // last tab, Chrome has already removed the group, so decide from the tab, not the session.
       const win = await chrome.windows.get(tab.windowId).catch(() => undefined);
       if (win?.type === 'normal')
         await this.release(tabId, { keepInGroup: true });
@@ -442,9 +454,48 @@ class SessionManager {
 
   // ── stop / resume ──
 
+  // Stop is remembered by session id and name, so an agent cannot clear it by reconnecting, by
+  // ending and resuming its session, or by waiting for a service worker restart. "Stop all" also
+  // stops sessions that start later, and scheduled tasks, until the user resumes.
+  private stopLatch: { all?: string; keys: Record<string, string> } = { keys: {} };
+
+  get globalStop(): string | undefined {
+    return this.stopLatch.all;
+  }
+
+  private stopKeys(s: Session): string[] {
+    return [`id:${s.id}`, `name:${s.name}`];
+  }
+
+  stopReasonFor(s: Session): string | undefined {
+    return this.stopLatch.all ?? this.stopKeys(s).map(k => this.stopLatch.keys[k]).find(Boolean);
+  }
+
+  stopSession(s: Session, reason: string): void {
+    s.stopped = reason;
+    for (const k of this.stopKeys(s))
+      this.stopLatch.keys[k] = reason;
+    this.changed();
+  }
+
+  resumeSession(s: Session): void {
+    for (const k of this.stopKeys(s))
+      delete this.stopLatch.keys[k];
+    s.stopped = this.stopLatch.all;
+    this.changed();
+  }
+
   stopAll(reason: string): void {
+    this.stopLatch.all = reason;
     for (const s of this.sessions.values())
-      s.stopped = reason;
+      this.stopSession(s, reason);
+    this.changed();
+  }
+
+  resumeAll(): void {
+    this.stopLatch = { keys: {} };
+    for (const s of this.sessions.values())
+      s.stopped = undefined;
     this.changed();
   }
 
@@ -459,26 +510,33 @@ class SessionManager {
         spec: s.spec, title: s.title, color: s.color, groupId: s.groupId, windowId: s.windowId,
         tabs: [...s.tabs], currentTabId: s.currentTabId, agent: s.agent,
       }));
-      void chrome.storage.session.set({ [STORAGE_KEY]: data });
+      void chrome.storage.session.set({ [STORAGE_KEY]: data, [STOP_KEY]: this.stopLatch });
     }, 100);
   }
 
   async restore(): Promise<void> {
-    const { [STORAGE_KEY]: data } = await chrome.storage.session.get(STORAGE_KEY);
+    const { [STORAGE_KEY]: data, [STOP_KEY]: latch } = await chrome.storage.session.get([STORAGE_KEY, STOP_KEY]);
+    if (latch && typeof latch === 'object' && (latch as any).keys)
+      this.stopLatch = latch as { all?: string; keys: Record<string, string> };
     if (!Array.isArray(data))
       return;
     for (const item of data) {
       const session = new Session(item.spec, item.title, item.color);
+      session.stopped = this.stopReasonFor(session);
       session.groupId = item.groupId;
       session.windowId = item.windowId;
       session.agent = item.agent;
       this.sessions.set(session.id, session);
+      const group = item.groupId !== undefined ? await chrome.tabGroups.get(item.groupId).catch(() => undefined) : undefined;
+      session.groupId = group?.id;
       for (const tabId of item.tabs as number[]) {
-        if (await chrome.tabs.get(tabId).then(() => true, () => false)) {
-          this.owners.set(tabId, session);
-          session.tabs.add(tabId);
-          debuggerFor(tabId);
-        }
+        const tab = await chrome.tabs.get(tabId).catch(() => undefined);
+        // Skip tabs the user took out of the group while the service worker was down.
+        if (!tab || (item.groupId !== undefined && tab.groupId !== item.groupId))
+          continue;
+        this.owners.set(tabId, session);
+        session.tabs.add(tabId);
+        debuggerFor(tabId);
       }
       session.currentTabId = session.tabs.has(item.currentTabId) ? item.currentTabId : [...session.tabs][0];
       // Clients reconnect on their next call. Sessions nobody comes back for end after a while.

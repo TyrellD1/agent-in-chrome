@@ -9,7 +9,7 @@ agent ──MCP stdio──▶ aic mcp ──unix socket──▶ aic native-hos
         (or the aic CLI)                         (started by Chromium)                 (MV3 service worker)
 ```
 
-Status: version 0.1. 138 automated tests pass against throwaway headless Chromium 159, and the 70 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
+Status: version 0.1. 139 automated tests pass against throwaway headless Chromium 159, and the 70 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end, and it has passed a test run in a real, everyday Chromium profile with a password manager installed. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
 
 Agent in Chrome is an independent project. It is not affiliated with or endorsed by Anthropic or Google.
 

@@ -261,7 +261,7 @@ export async function buildBlockRules(tabIds: number[]): Promise<DnrRule[]> {
 
   // 3. A host name ending in a dot ("bank.com.") is the same site but slips past domain lists.
   // Real sites never need it, so agent tabs may not load such addresses at all, whatever the rules say.
-  block(TRAILING_DOT_PRIORITY, 'rule', {}, '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$');
+  block(TRAILING_DOT_PRIORITY, 'address', {}, '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$');
 
   rules.forEach((rule, i) => { rule.id = RULE_BASE + i; });
   return rules;

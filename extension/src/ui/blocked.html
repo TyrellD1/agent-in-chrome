@@ -2,19 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blocked for agents</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <style>
-    body { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
-    .box { max-width: 520px; }
+    body { display: grid; place-items: center; min-height: 100vh; padding: 24px 16px; background: var(--sidebar); }
+    .blocked { width: 100%; max-width: 480px; padding: 28px; text-align: center; box-shadow: var(--shadow-sm); }
+    .blocked-icon { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); }
+    .blocked-icon .icon { width: 24px; height: 24px; }
+    .blocked h1 { font-size: 18px; letter-spacing: -0.01em; }
+    .host { display: inline-block; max-width: 100%; margin-top: 10px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--hover); font: 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .why { margin-top: 14px; }
+    .blocked .muted { margin-top: 6px; }
+    .how { display: flex; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; font-size: 12px; color: var(--muted); }
+    .how .icon { margin-top: 2px; color: var(--faint); }
   </style>
 </head>
 <body>
-  <div class="box card">
+  <main class="blocked panel">
+    <div class="blocked-icon"><i data-icon="shieldBan"></i></div>
     <h1>This site is blocked for agents</h1>
-    <p id="what" class="muted"></p>
-    <p class="small muted">Agent in Chrome keeps agent tabs away from some kinds of sites. You can change this in the extension settings. Your own tabs are not affected.</p>
-  </div>
+    <div class="host" id="host"></div>
+    <p class="why" id="why"></p>
+    <p class="muted">Agent in Chrome keeps agent tabs away from some kinds of sites, even through links and redirects. Your own tabs are not affected.</p>
+    <div class="how"><i data-icon="info" class="sm"></i><span>To change this, open Agent in Chrome from the toolbar, choose Settings, then Safety. You can unblock this one site or the whole category there.</span></div>
+  </main>
   <script src="blocked.js"></script>
 </body>
 </html>

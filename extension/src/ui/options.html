@@ -3,124 +3,279 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent in Chrome</title>
+  <title>Agent in Chrome settings</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
-  <style>
-    body { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
-  </style>
+  <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <div class="row spread">
-    <div>
-      <h1>Agent in Chrome</h1>
-      <p class="muted small">Lets agents (Claude Code, pi, Codex, any MCP client or the <code>aic</code> CLI) use this browser, each in its own tab group.</p>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <div class="brand"><span class="brand-mark"><i data-icon="bot"></i></span><span class="brand-name">Agent in Chrome</span></div>
+      <span id="conn" class="conn" role="status"><span class="dot"></span><span>Checking…</span></span>
     </div>
-    <span id="conn" class="small"></span>
-  </div>
-
-  <nav class="top" id="nav">
-    <button data-view="status" class="active">Sessions</button>
-    <button data-view="safety">Safety</button>
-    <button data-view="workflows">Workflows</button>
-    <button data-view="tasks">Scheduled tasks</button>
-    <button data-view="activity">Activity</button>
-    <button data-view="setup">Setup</button>
-  </nav>
-
-  <section id="view-status">
-    <div class="row">
-      <button id="stop-all" class="danger">Stop all agents</button>
-      <button id="resume-all">Resume all</button>
-      <span class="muted small">Shortcut: Alt+Shift+K stops every agent.</span>
+    <nav class="nav" id="nav" aria-label="Settings sections">
+      <a href="#status" data-view="status"><i data-icon="bot"></i><span>Sessions</span><span class="nav-count" id="nav-sessions"></span></a>
+      <a href="#safety" data-view="safety"><i data-icon="shieldCheck"></i><span>Safety</span></a>
+      <a href="#workflows" data-view="workflows"><i data-icon="workflow"></i><span>Workflows</span><span class="nav-count" id="nav-workflows"></span></a>
+      <a href="#tasks" data-view="tasks"><i data-icon="calendarClock"></i><span>Scheduled tasks</span><span class="nav-count" id="nav-tasks"></span></a>
+      <a href="#activity" data-view="activity"><i data-icon="activity"></i><span>Activity</span></a>
+      <a href="#setup" data-view="setup"><i data-icon="plug"></i><span>Setup</span></a>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="row"><span class="small muted grow">Theme</span><span id="theme-mini"></span></div>
+      <div class="tiny faint" id="version"></div>
     </div>
-    <div id="sessions"></div>
-  </section>
+  </aside>
 
-  <section id="view-safety" hidden>
-    <h2>Sites</h2>
-    <label><input type="radio" name="sitePolicy" value="allow"> Agents may use any site that is not blocked</label>
-    <label><input type="radio" name="sitePolicy" value="ask"> Ask me in the browser the first time a session opens a site</label>
-    <h2>Blocked categories</h2>
-    <p class="muted small">Agent tabs cannot open these sites, even through links or redirects. Your own tabs are not affected.</p>
-    <div id="categories"></div>
-    <h2>Site rules</h2>
-    <p class="muted small">One per line: <code>allow example.com</code>, <code>ask example.com</code> or <code>block example.com</code>. A rule covers subdomains. Rules win over categories.</p>
-    <textarea id="rules" rows="5" placeholder="allow mybank.example&#10;block twitter.com"></textarea>
-    <h2>Risky actions</h2>
-    <p class="muted small">Clicks and Enter presses on things like "Buy now", "Place order", "Send", "Post" or "Delete".</p>
-    <label><input type="radio" name="riskyActions" value="agent-confirm"> Hold them until the agent repeats the call with confirm: true (it should ask you first)</label>
-    <label><input type="radio" name="riskyActions" value="browser-confirm"> Ask me in the browser every time</label>
-    <label><input type="radio" name="riskyActions" value="off"> Do not check</label>
-    <h2>Other</h2>
-    <label><input type="checkbox" id="allowJavascript"> Agents may run JavaScript in pages (javascript_tool)</label>
-    <label><input type="checkbox" id="indicator"> Show the glow, cursor and Stop button while an agent works</label>
-    <label>Seconds to wait for my answer in the browser <input type="number" id="confirmTimeout" min="10" max="900" style="width: 90px"></label>
-    <div class="row" style="margin-top: 12px"><button id="save-safety" class="primary">Save</button><span id="safety-saved" class="muted small"></span></div>
-  </section>
+  <main class="main" id="main" tabindex="-1">
 
-  <section id="view-workflows" hidden>
-    <p class="muted small">Record a workflow from the toolbar button (or Alt+Shift+R in any tab). Agents list them with <code>workflows_list</code>, read them with <code>workflow_get</code> and replay them with <code>workflow_run</code>. A workflow with only instructions works as a saved prompt (shortcut).</p>
-    <div class="row"><button id="new-prompt">New saved prompt</button></div>
-    <div id="workflows"></div>
-  </section>
-
-  <section id="view-tasks" hidden>
-    <p class="muted small">At the set time, or when you start a shortcut from the toolbar button, the native host starts an agent with your prompt; the agent works in its own tab group. Agents are defined in <code>~/.config/agent-in-chrome/agents.json</code> (see docs). Tasks run only while this browser is open.</p>
-    <div class="card">
-      <div class="grid2">
-        <label>Name <input type="text" id="t-name" style="flex: 1"></label>
-        <label>Agent <input type="text" id="t-agent" placeholder="e.g. claude, pi, codex" style="flex: 1"></label>
+    <!-- Sessions -->
+    <section id="view-status" class="view" aria-labelledby="h-status">
+      <header class="page-header">
+        <i data-icon="bot"></i><h1 id="h-status">Sessions</h1><span class="faint" id="sessions-count"></span>
+        <div class="spacer row">
+          <button id="resume-all" class="btn" type="button"><i data-icon="play" class="sm"></i>Resume all</button>
+          <button id="stop-all" class="btn danger-solid" type="button"><i data-icon="circleStop" class="sm"></i>Stop all<span class="label-wide">&nbsp;agents</span></button>
+        </div>
+      </header>
+      <div class="page-body">
+        <p class="page-intro">Each agent session works in its own tab group and can only see its own tabs. <span class="kbd">Alt</span> <span class="kbd">Shift</span> <span class="kbd">K</span> stops every agent from any tab.</p>
+        <div id="sessions" class="stack"></div>
       </div>
-      <textarea id="t-prompt" placeholder="What the agent should do, e.g. Check my flight status on example-airline.com and tell me if it changed."></textarea>
-      <div class="row">
-        <select id="t-type">
-          <option value="daily">Every day at</option>
-          <option value="weekly">Every week on</option>
-          <option value="interval">Every N minutes</option>
-          <option value="once">Once at</option>
-          <option value="manual">Only when I start it (shortcut)</option>
-        </select>
-        <select id="t-day">
-          <option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option>
-        </select>
-        <input type="time" id="t-time" value="09:00">
-        <input type="number" id="t-minutes" value="60" min="1" style="width: 90px">
-        <input type="datetime-local" id="t-at">
-        <button id="t-save" class="primary">Add task</button>
+    </section>
+
+    <!-- Safety -->
+    <section id="view-safety" class="view" aria-labelledby="h-safety" hidden>
+      <header class="page-header">
+        <i data-icon="shieldCheck"></i><h1 id="h-safety">Safety</h1>
+        <span class="spacer small faint">Changes save as you make them</span>
+      </header>
+      <div class="page-body">
+        <section class="section" aria-labelledby="h-sites">
+          <div class="section-head"><div><h2 id="h-sites">Sites</h2><p class="section-desc">What agents may open. Your site rules come first, then blocked categories, then this default.</p></div></div>
+          <div class="choices" role="radiogroup" aria-labelledby="h-sites">
+            <label class="choice"><input type="radio" name="sitePolicy" value="allow">
+              <span class="choice-title">Any site that isn't blocked</span>
+              <span class="choice-desc">Agents open sites freely, except blocked categories and sites you block below.</span></label>
+            <label class="choice"><input type="radio" name="sitePolicy" value="ask">
+              <span class="choice-title">Ask me first</span>
+              <span class="choice-desc">The first time a session opens a site, a small window asks you. You can allow it once or always.</span></label>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="h-cats">
+          <div class="section-head">
+            <div class="grow"><h2 id="h-cats">Blocked categories</h2><p class="section-desc">Agent tabs can't open these sites, even through links, redirects or popups. Turn a whole category on or off, or open it to unblock single sites. Your own tabs are not affected.</p></div>
+          </div>
+          <div class="search cat-search">
+            <i data-icon="search" class="sm"></i>
+            <input id="site-search" class="input" type="search" placeholder="Search blocked sites" aria-label="Search blocked sites" autocomplete="off" spellcheck="false">
+            <span class="search-end"><button id="site-search-clear" class="btn ghost sm icon-only" type="button" aria-label="Clear search" hidden><i data-icon="x" class="sm"></i></button><span class="kbd" id="search-kbd" title="Press / to search">/</span></span>
+          </div>
+          <p id="cat-summary" class="small muted cat-summary" aria-live="polite"></p>
+          <div id="categories" class="cats"></div>
+        </section>
+
+        <section class="section" aria-labelledby="h-rules">
+          <div class="section-head"><div><h2 id="h-rules">Site rules</h2><p class="section-desc">Always allow, always ask about, or always block a site. A rule covers its subdomains, and the most specific rule wins: <code>allow mail.example.com</code> beats <code>block example.com</code>. Rules come before categories.</p></div></div>
+          <form id="rule-form" class="rule-add" novalidate>
+            <input id="rule-site" class="input" type="text" placeholder="example.com, or a URL" aria-label="Site" autocomplete="off" spellcheck="false">
+            <select id="rule-action" class="select" aria-label="Rule">
+              <option value="block">Block</option>
+              <option value="ask">Ask me</option>
+              <option value="allow">Allow</option>
+            </select>
+            <button class="btn primary" type="submit"><i data-icon="plus" class="sm"></i>Add rule</button>
+          </form>
+          <p id="rule-error" class="field-error" role="alert" hidden></p>
+          <div id="rules" class="panel rules"></div>
+        </section>
+
+        <section class="section" aria-labelledby="h-risky">
+          <div class="section-head"><div><h2 id="h-risky">Risky actions</h2><p class="section-desc">Clicks and Enter presses on things like “Buy now”, “Place order”, “Send”, “Post” or “Delete”.</p></div></div>
+          <div class="choices" role="radiogroup" aria-labelledby="h-risky">
+            <label class="choice"><input type="radio" name="riskyActions" value="agent-confirm">
+              <span class="choice-title">Hold until the agent confirms <span class="pill blue">Recommended</span></span>
+              <span class="choice-desc">The agent must repeat the call with <code>confirm: true</code>, which tells it to check with you first.</span></label>
+            <label class="choice"><input type="radio" name="riskyActions" value="browser-confirm">
+              <span class="choice-title">Ask me in the browser every time</span>
+              <span class="choice-desc">A small window asks you before each one. The strictest choice.</span></label>
+            <label class="choice"><input type="radio" name="riskyActions" value="off">
+              <span class="choice-title">Don't check</span>
+              <span class="choice-desc">Agents can press anything without asking.</span></label>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="h-abilities">
+          <div class="section-head"><div><h2 id="h-abilities">Agent abilities</h2></div></div>
+          <div class="panel">
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">Run JavaScript in pages</span>
+                <span class="setting-desc">The <code>javascript_tool</code>. A script can do anything the page's own scripts can, including clicks that skip the risky-action check.</span></span>
+              <span class="setting-control"><input type="checkbox" role="switch" class="switch" id="allowJavascript"></span>
+            </label>
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">Show the glow, cursor and Stop button</span>
+                <span class="setting-desc">So you can see which tab an agent is working in, and stop it from the page.</span></span>
+              <span class="setting-control"><input type="checkbox" role="switch" class="switch" id="indicator"></span>
+            </label>
+            <div class="setting">
+              <span class="setting-text"><label class="setting-title" for="confirmTimeout">Time to answer a question in the browser</label>
+                <span class="setting-desc">If you don't answer by then, the agent's request is refused.</span></span>
+              <span class="setting-control"><input type="number" class="input num" id="confirmTimeout" min="10" max="900" step="5" inputmode="numeric"><span class="muted small">seconds</span></span>
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
-    <div id="tasks"></div>
-  </section>
+    </section>
 
-  <section id="view-activity" hidden>
-    <div class="card log" id="activity"></div>
-  </section>
+    <!-- Workflows -->
+    <section id="view-workflows" class="view" aria-labelledby="h-workflows" hidden>
+      <header class="page-header">
+        <i data-icon="workflow"></i><h1 id="h-workflows">Workflows</h1><span class="faint" id="workflows-count"></span>
+        <div class="spacer"><button id="new-prompt" class="btn" type="button"><i data-icon="plus" class="sm"></i>New saved prompt</button></div>
+      </header>
+      <div class="page-body">
+        <p class="page-intro">Record a workflow from the toolbar button (or <span class="kbd">Alt</span> <span class="kbd">Shift</span> <span class="kbd">R</span> in any tab). Agents list them with <code>workflows_list</code>, read them with <code>workflow_get</code> and replay them with <code>workflow_run</code>. A workflow with only instructions is a saved prompt.</p>
+        <div id="workflows" class="stack"></div>
+      </div>
+    </section>
 
-  <section id="view-setup" hidden>
-    <h2>Connect an agent</h2>
-    <div class="card small">
-      <p>Claude Code: <code>claude mcp add agent-in-chrome -- aic mcp</code></p>
-      <p>pi: <code>pi mcp add agent-in-chrome -- aic mcp</code></p>
-      <p>Codex: <code>codex mcp add agent-in-chrome -- aic mcp</code></p>
-      <p>Any shell agent: <code>aic tabs --create</code>, <code>aic go example.com</code>, <code>aic read -i</code>, <code>aic click ref_3</code> (run <code>aic help</code>).</p>
-    </div>
-    <h2>This browser</h2>
-    <label>Name agents see <input type="text" id="browserName" placeholder="e.g. Work Chromium" style="flex: 1"></label>
-    <p class="muted small" id="device"></p>
-    <h2>Agent tabs</h2>
-    <label><input type="radio" name="placement" value="window"> Open each session's first tab in a new window</label>
-    <label><input type="radio" name="placement" value="tab"> Open agent tabs in my current window</label>
-    <label><input type="checkbox" id="focusNewWindows"> Focus new agent windows</label>
-    <label><input type="checkbox" id="closeTabsOnSessionEnd"> Close a session's tabs when it ends (otherwise the group turns grey with a ✓)</label>
-    <h2>Screenshots</h2>
-    <div class="row">
-      <label>Longest side <input type="number" id="maxLongEdge" min="320" max="4096" style="width: 90px"> px</label>
-      <label>Max pixels <input type="number" id="maxPixels" min="100000" max="8000000" step="50000" style="width: 120px"></label>
-      <label>Format <select id="format"><option value="jpeg">JPEG</option><option value="png">PNG</option></select></label>
-    </div>
-    <div class="row" style="margin-top: 12px"><button id="save-setup" class="primary">Save</button><span id="setup-saved" class="muted small"></span></div>
-  </section>
+    <!-- Scheduled tasks -->
+    <section id="view-tasks" class="view" aria-labelledby="h-tasks" hidden>
+      <header class="page-header">
+        <i data-icon="calendarClock"></i><h1 id="h-tasks">Scheduled tasks</h1><span class="faint" id="tasks-count"></span>
+      </header>
+      <div class="page-body">
+        <p class="page-intro">At the set time, or when you start a shortcut from the toolbar button, Agent in Chrome starts an agent with your prompt, and it works in its own tab group. Agents are defined in <code>~/.config/agent-in-chrome/agents.json</code>. Tasks run only while this browser is open.</p>
+        <form id="task-form" class="panel task-form" novalidate>
+          <div class="task-form-head"><h2>New task</h2></div>
+          <div class="form-grid">
+            <label class="field"><span class="label">Name</span><input type="text" id="t-name" class="input" placeholder="Check flight status" autocomplete="off"></label>
+            <label class="field"><span class="label">Agent</span><input type="text" id="t-agent" class="input" placeholder="claude, pi or codex" autocomplete="off" spellcheck="false"></label>
+            <label class="field span2"><span class="label">Prompt</span><textarea id="t-prompt" class="textarea" rows="3" placeholder="Check my flight status on example-airline.com and tell me if it changed."></textarea></label>
+            <div class="field span2"><span class="label" id="t-when-label">When</span>
+              <div class="row wrap" role="group" aria-labelledby="t-when-label">
+                <select id="t-type" class="select auto" aria-label="Schedule">
+                  <option value="daily">Every day</option>
+                  <option value="weekly">Every week</option>
+                  <option value="interval">Every few minutes</option>
+                  <option value="once">Once</option>
+                  <option value="manual">Only when I start it (shortcut)</option>
+                </select>
+                <select id="t-day" class="select auto" aria-label="Day">
+                  <option value="1">on Monday</option><option value="2">on Tuesday</option><option value="3">on Wednesday</option><option value="4">on Thursday</option><option value="5">on Friday</option><option value="6">on Saturday</option><option value="0">on Sunday</option>
+                </select>
+                <span class="row" id="t-time-wrap"><span class="muted">at</span><input type="time" id="t-time" class="input auto-w" value="09:00" aria-label="Time"></span>
+                <span class="row" id="t-minutes-wrap"><span class="muted">every</span><input type="number" id="t-minutes" class="input num" value="60" min="1" aria-label="Minutes"><span class="muted">minutes</span></span>
+                <input type="datetime-local" id="t-at" class="input auto-w" aria-label="Date and time">
+              </div>
+            </div>
+          </div>
+          <div class="task-form-foot"><p id="t-error" class="field-error grow" role="alert"></p><button id="t-save" class="btn primary" type="submit"><i data-icon="plus" class="sm"></i>Add task</button></div>
+        </form>
+        <div id="tasks" class="stack tasks"></div>
+      </div>
+    </section>
 
-  <script src="options.js"></script>
+    <!-- Activity -->
+    <section id="view-activity" class="view" aria-labelledby="h-activity" hidden>
+      <header class="page-header">
+        <i data-icon="activity"></i><h1 id="h-activity">Activity</h1><span class="faint" id="activity-count"></span>
+        <div class="spacer"><label class="row small muted"><input type="checkbox" role="switch" class="switch sm" id="failed-only">Failed only</label></div>
+      </header>
+      <div class="page-body wide">
+        <div id="activity" class="panel log"></div>
+      </div>
+    </section>
+
+    <!-- Setup -->
+    <section id="view-setup" class="view" aria-labelledby="h-setup" hidden>
+      <header class="page-header">
+        <i data-icon="plug"></i><h1 id="h-setup">Setup</h1>
+        <span class="spacer small faint">Changes save as you make them</span>
+      </header>
+      <div class="page-body">
+        <section class="section" aria-labelledby="h-connect">
+          <div class="section-head"><div><h2 id="h-connect">Connect an agent</h2><p class="section-desc">Any MCP client works: the server is <code>aic mcp</code> on stdio. Shell agents can use the <code>aic</code> CLI.</p></div></div>
+          <div class="panel" id="connect"></div>
+        </section>
+
+        <section class="section" aria-labelledby="h-browser">
+          <div class="section-head"><div><h2 id="h-browser">This browser</h2></div></div>
+          <div class="panel">
+            <div class="setting">
+              <span class="setting-text"><label class="setting-title" for="browserName">Name agents see</label>
+                <span class="setting-desc">Helps an agent pick this browser when several are connected.</span></span>
+              <span class="setting-control"><input type="text" id="browserName" class="input name-input" autocomplete="off"></span>
+            </div>
+            <div class="setting">
+              <span class="setting-text"><span class="setting-title">Device</span><span class="setting-desc mono" id="device"></span></span>
+              <span class="setting-control"><button class="btn sm" type="button" id="copy-device"><i data-icon="copy" class="xs"></i>Copy id</button></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="h-tabs">
+          <div class="section-head"><div><h2 id="h-tabs">Agent tabs</h2><p class="section-desc">Where a session's first tab opens. Later tabs, and popups its pages open, join the session's tab group.</p></div></div>
+          <div class="choices" role="radiogroup" aria-labelledby="h-tabs">
+            <label class="choice"><input type="radio" name="placement" value="tab">
+              <span class="choice-title">In the window I used last <span class="pill">Default</span></span>
+              <span class="choice-desc">The tab opens in your last-used window, in the session's own tab group, and comes to the front once. A new window opens only when no browser window is open.</span></label>
+            <label class="choice"><input type="radio" name="placement" value="window">
+              <span class="choice-title">In a new window for each session</span>
+              <span class="choice-desc">Each session gets a window of its own, so agent tabs stay out of yours.</span></label>
+          </div>
+          <div class="panel" style="margin-top: 12px">
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">Bring new agent windows to the front</span>
+                <span class="setting-desc">Off by default, so an agent doesn't take focus while you work.</span></span>
+              <span class="setting-control"><input type="checkbox" role="switch" class="switch" id="focusNewWindows"></span>
+            </label>
+            <label class="setting">
+              <span class="setting-text"><span class="setting-title">Close a session's tabs when it ends</span>
+                <span class="setting-desc">Otherwise its tab group turns grey with a ✓ and the tabs stay open.</span></span>
+              <span class="setting-control"><input type="checkbox" role="switch" class="switch" id="closeTabsOnSessionEnd"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="h-shots">
+          <div class="section-head"><div><h2 id="h-shots">Screenshots</h2><p class="section-desc">Smaller screenshots are faster and cheaper for the agent to read.</p></div></div>
+          <div class="panel">
+            <div class="setting">
+              <span class="setting-text"><label class="setting-title" for="maxLongEdge">Longest side</label><span class="setting-desc">320 to 4096 pixels.</span></span>
+              <span class="setting-control"><input type="number" id="maxLongEdge" class="input num" min="320" max="4096" step="1" inputmode="numeric"><span class="muted small">px</span></span>
+            </div>
+            <div class="setting">
+              <span class="setting-text"><label class="setting-title" for="maxPixels">Most pixels in all</label><span class="setting-desc">Wide pages are scaled down to stay under this.</span></span>
+              <span class="setting-control"><input type="number" id="maxPixels" class="input num wide-num" min="100000" max="8000000" step="50000" inputmode="numeric"></span>
+            </div>
+            <div class="setting">
+              <span class="setting-text"><span class="setting-title" id="format-label">Format</span><span class="setting-desc">JPEG is smaller; PNG is sharper for text.</span></span>
+              <span class="setting-control"><div class="segmented" role="radiogroup" aria-labelledby="format-label" id="format">
+                <button type="button" role="radio" data-value="jpeg">JPEG</button><button type="button" role="radio" data-value="png">PNG</button>
+              </div></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="h-look">
+          <div class="section-head"><div><h2 id="h-look">Appearance</h2></div></div>
+          <div class="panel">
+            <div class="setting">
+              <span class="setting-text"><span class="setting-title">Theme</span><span class="setting-desc">For these settings, the toolbar popup and the extension's other pages.</span></span>
+              <span class="setting-control" id="theme-full"></span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="options.js"></script>
 </body>
 </html>

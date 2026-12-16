@@ -3,33 +3,63 @@
 <head>
   <meta charset="utf-8">
   <title>Agent in Chrome</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <style>
-    body { width: 340px; padding: 14px; }
-    .sess { display: flex; gap: 8px; align-items: center; }
+    body { width: 340px; }
+    .pop-head { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+    .pop-section { padding: 12px 14px; }
+    .pop-section + .pop-section { border-top: 1px solid var(--line); }
+    .pop-section > .eyebrow { display: flex; align-items: center; margin-bottom: 8px; }
+    .sess { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 4px 4px 6px; margin: 0 -6px; border-radius: 6px; }
+    .sess:hover { background: var(--hover); }
+    .sess .group-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+    .sess-title { font-weight: 600; }
+    .sess-meta { font-size: 12px; color: var(--muted); }
+    .none { color: var(--muted); padding: 6px 0 10px; }
+    .stop-all { margin-top: 8px; justify-content: space-between; }
+    .stop-all .kbd { background: transparent; border-color: color-mix(in srgb, currentColor 40%, transparent); color: inherit; opacity: 0.9; }
+    .shortcut { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+    .record-row { display: flex; gap: 8px; margin-top: 8px; }
+    .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; flex: none; }
+    .recording .rec-dot { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.3; } }
+    .pop-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 8px; border-top: 1px solid var(--line); background: var(--sidebar); }
   </style>
 </head>
 <body>
-  <div class="row spread">
-    <h1>Agent in Chrome</h1>
-    <span id="conn" class="small"></span>
-  </div>
-  <div id="sessions"></div>
-  <div class="row" style="margin-top: 10px">
-    <button id="stop" class="danger">Stop all agents</button>
-    <button id="resume">Resume</button>
-  </div>
-  <div id="shortcuts-box" hidden>
-    <h2>Shortcuts</h2>
+  <header class="pop-head">
+    <div class="brand"><span class="brand-mark"><i data-icon="bot"></i></span><span class="brand-name">Agent in Chrome</span></div>
+    <span id="conn" class="conn spacer" role="status"><span class="dot"></span><span>Checking…</span></span>
+  </header>
+
+  <section class="pop-section" aria-labelledby="h-sessions">
+    <div class="eyebrow"><span id="h-sessions">Agent sessions</span><span class="spacer" id="session-count"></span></div>
+    <div id="sessions"></div>
+    <button id="stop" class="btn danger-solid block lg stop-all" type="button" aria-keyshortcuts="Alt+Shift+K">
+      <span class="row"><i data-icon="circleStop" class="sm"></i>Stop all agents</span><span class="row" style="gap: 3px"><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="kbd">K</span></span>
+    </button>
+    <button id="resume" class="btn block" type="button" style="margin-top: 6px" hidden><i data-icon="play" class="sm"></i>Resume all</button>
+  </section>
+
+  <section class="pop-section" id="shortcuts-box" aria-labelledby="h-shortcuts" hidden>
+    <div class="eyebrow" id="h-shortcuts">Shortcuts</div>
     <div id="shortcuts"></div>
-  </div>
-  <h2>Teach a workflow</h2>
-  <p class="muted small">Record what you do in this tab. Agents can read and replay it.</p>
-  <div class="row">
-    <input id="wfname" type="text" placeholder="Name, e.g. Order coffee" style="flex: 1">
-    <button id="record" class="primary">Record</button>
-  </div>
-  <p style="margin-top: 14px"><a href="#" id="settings">Settings, workflows and tasks</a></p>
+  </section>
+
+  <section class="pop-section" aria-labelledby="h-record">
+    <div class="eyebrow" id="h-record">Teach a workflow</div>
+    <p class="small muted">Record what you do in this tab. Agents can read it and replay it with new values.</p>
+    <form class="record-row" id="record-form">
+      <input id="wfname" class="input" type="text" placeholder="Name, e.g. Order coffee" aria-label="Workflow name" autocomplete="off">
+      <button id="record" class="btn" type="submit"><span class="rec-dot"></span><span id="record-label">Record</span></button>
+    </form>
+  </section>
+
+  <footer class="pop-foot">
+    <button id="settings" class="btn ghost" type="button"><i data-icon="settings" class="sm"></i>Settings</button>
+    <span class="spacer" id="theme"></span>
+  </footer>
   <script src="popup.js"></script>
 </body>
 </html>

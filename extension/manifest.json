@@ -31,6 +31,6 @@
     "toggle-recording": { "suggested_key": { "default": "Alt+Shift+R" }, "description": "Start or stop recording a workflow in this tab" }
   },
   "web_accessible_resources": [
-    { "resources": ["ui/blocked.html", "ui/blocked.js", "ui/style.css"], "matches": ["<all_urls>"] }
+    { "resources": ["ui/blocked.html", "ui/blocked.js", "ui/theme.js", "ui/style.css", "ui/fonts/*"], "matches": ["<all_urls>"] }
   ]
 }

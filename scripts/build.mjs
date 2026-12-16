@@ -18,7 +18,7 @@ const common = { bundle: true, sourcemap: false, logLevel: 'warning', legalComme
 await Promise.all([
   esbuild.build({ ...common, entryPoints: [path.join(root, 'extension/src/background/main.ts')], outfile: path.join(ext, 'background.js'), format: 'esm', platform: 'browser' }),
   ...['page-agent', 'indicator', 'recorder'].map(name => esbuild.build({ ...common, entryPoints: [path.join(root, `extension/src/content/${name}.ts`)], outfile: path.join(ext, `content/${name}.js`), format: 'iife', platform: 'browser' })),
-  ...['popup', 'options', 'confirm', 'blocked'].map(name => esbuild.build({ ...common, entryPoints: [path.join(root, `extension/src/ui/${name}.ts`)], outfile: path.join(ext, `ui/${name}.js`), format: 'iife', platform: 'browser' })),
+  ...['popup', 'options', 'confirm', 'blocked', 'theme'].map(name => esbuild.build({ ...common, entryPoints: [path.join(root, `extension/src/ui/${name}.ts`)], outfile: path.join(ext, `ui/${name}.js`), format: 'iife', platform: 'browser' })),
   esbuild.build({
     ...common,
     entryPoints: [path.join(root, 'src/node/aic.ts')],
@@ -35,6 +35,11 @@ for (const file of fs.readdirSync(path.join(root, 'extension/src/ui'))) {
     fs.copyFileSync(path.join(root, 'extension/src/ui', file), path.join(ext, 'ui', file));
 }
 fs.cpSync(path.join(root, 'extension/icons'), path.join(ext, 'icons'), { recursive: true });
+// Inter (SIL Open Font License), bundled because MV3 pages may not load fonts from the web.
+fs.mkdirSync(path.join(ext, 'ui/fonts'), { recursive: true });
+const inter = path.join(root, 'node_modules/@fontsource-variable/inter');
+fs.copyFileSync(path.join(inter, 'files/inter-latin-wght-normal.woff2'), path.join(ext, 'ui/fonts/inter-latin-wght-normal.woff2'));
+fs.copyFileSync(path.join(inter, 'LICENSE'), path.join(ext, 'ui/fonts/LICENSE-Inter.txt'));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'extension/manifest.json'), 'utf8'));
 manifest.version = pkg.version;
 fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

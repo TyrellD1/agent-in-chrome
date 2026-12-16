@@ -3,16 +3,30 @@
 <head>
   <meta charset="utf-8">
   <title>Agent in Chrome: confirm</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <style>
-    body { padding: 18px; }
-    .buttons { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    html, body { height: 100%; }
+    body { display: flex; flex-direction: column; }
+    .ask { flex: 1; display: flex; gap: 14px; padding: 20px 20px 12px; }
+    .ask-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; flex: none; background: var(--accent-soft); color: var(--accent); }
+    .ask-icon.action { background: var(--warn-soft); color: var(--warn); }
+    .ask h1 { font-size: 15px; line-height: 1.35; margin-top: 1px; }
+    .ask p { color: var(--muted); margin-top: 6px; word-break: break-word; }
+    .ask-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--sidebar); flex-wrap: wrap; }
+    .who { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--faint); padding: 0 20px 12px 70px; }
   </style>
 </head>
 <body>
-  <h1 id="title">Loading…</h1>
-  <p id="detail" class="muted"></p>
-  <div class="buttons" id="buttons"></div>
+  <main class="ask">
+    <div id="ask-icon" class="ask-icon"><i data-icon="globe" class="lg"></i></div>
+    <div class="grow">
+      <h1 id="title">Loading…</h1>
+      <p id="detail"></p>
+    </div>
+  </main>
+  <div class="who"><i data-icon="lock" class="xs"></i>Only you can answer this window. Agents cannot see or press it.</div>
+  <footer class="ask-foot" id="buttons"></footer>
   <script src="confirm.js"></script>
 </body>
 </html>

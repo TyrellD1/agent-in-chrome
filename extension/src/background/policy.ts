@@ -1,33 +1,31 @@
 // Safety rules: blocked site categories, per-site rules, the first-visit question for "ask" sites,
 // and a hold on actions that look like buying, sending, posting or deleting.
 
-import { CATEGORIES, matchesDomain, matchesPattern } from './blocklist';
+import { CATEGORIES, matchesDomain, ruleSpecificity, siteRuleFor } from './blocklist';
 import type { Session } from './sessions';
 import { sessions } from './sessions';
-import { getSettings, saveSettings } from './settings';
+import { categorySiteBlocked, getSettings, saveSettings } from './settings';
 import { hostnameOf, newId, ToolError } from './util';
 import { noteQuestion } from './tools/debug';
 
 export interface Block { category: string; label: string; domain: string }
 
+/**
+ * Whether agents may open a URL, in this order:
+ * 1. your site rules (the most specific matching rule wins; allow and ask let the site through);
+ * 2. blocked categories, minus the sites you unblocked in them;
+ * 3. otherwise the site is not blocked (checkSite then applies the default: allow or ask).
+ */
 export async function blockedBy(url: string): Promise<Block | null> {
   const host = hostnameOf(url);
   if (!host || !/^https?:/i.test(url.trim()))
     return null;
   const settings = await getSettings();
-  const rule = settings.siteRules.find(r => matchesPattern(url, host, r.pattern));
-  if (rule?.action === 'allow' || rule?.action === 'ask')
-    return null;
-  if (rule?.action === 'block')
-    return { category: 'rule', label: 'blocked by your site rules', domain: rule.pattern };
-  for (const pattern of settings.customBlocked) {
-    if (matchesPattern(url, host, pattern))
-      return { category: 'custom', label: 'on your blocked list', domain: pattern };
-  }
+  const rule = siteRuleFor(url, host, settings.siteRules);
+  if (rule)
+    return rule.action === 'block' ? { category: 'rule', label: 'blocked by your site rules', domain: rule.pattern } : null;
   for (const [id, category] of Object.entries(CATEGORIES)) {
-    if (!settings.blockedCategories[id])
-      continue;
-    const domain = category.domains.find(d => matchesDomain(host, d));
+    const domain = category.domains.find(d => matchesDomain(host, d) && categorySiteBlocked(settings, id, d));
     if (domain)
       return { category: id, label: category.label, domain };
   }
@@ -44,8 +42,7 @@ export async function checkSite(session: Session, url: string): Promise<void> {
   if (!host || !/^https?:/i.test(url.trim()))
     return;
   const settings = await getSettings();
-  const rule = settings.siteRules.find(r => matchesPattern(url, host, r.pattern));
-  const action = rule?.action ?? settings.sitePolicy;
+  const action = siteRuleFor(url, host, settings.siteRules)?.action ?? settings.sitePolicy;
   if (action !== 'ask' || session.approvedSites.has(host))
     return;
   const answer = await askUser({
@@ -179,8 +176,13 @@ chrome.windows.onRemoved.addListener(windowId => {
 // ── network-level blocking for agent tabs ──
 // declarativeNetRequest session rules with a tabIds condition, so links, redirects and form posts
 // in agent tabs are stopped too, not only the navigate tool. The user's own tabs are not affected.
+// The priorities mirror blockedBy: category sites at priority 1, your rules above them, with more
+// specific rules higher, so an allow rule for mail.example.com beats a block rule for example.com.
 
 const RULE_BASE = 1000;
+const CATEGORY_PRIORITY = 1;
+const TRAILING_DOT_PRIORITY = 10_000;
+const rulePriority = (pattern: string) => 10 + ruleSpecificity(pattern);
 
 // Updates run one after another: two at once would each try to add the same rule ids.
 let rulesQueue: Promise<void> = Promise.resolve();
@@ -191,70 +193,95 @@ export function updateBlockRules(tabIds: number[]): Promise<void> {
   return next;
 }
 
-async function writeBlockRules(tabIds: number[]): Promise<void> {
+type DnrRule = chrome.declarativeNetRequest.Rule;
+const { RuleActionType, ResourceType } = chrome.declarativeNetRequest;
+
+const blockedPage = (category: string) => `${chrome.runtime.getURL('ui/blocked.html')}?category=${category}#\\0`;
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const domainOf = (pattern: string) => pattern.replace(/^\*\./, '').replace(/\/.*$/, '');
+
+/** Builds the session rules for the given agent tabs. Exported for tests of the rule shapes only. */
+export async function buildBlockRules(tabIds: number[]): Promise<DnrRule[]> {
   const settings = await getSettings();
-  const removeRuleIds = Array.from({ length: 100 }, (_, i) => RULE_BASE + i);
-  const addRules: chrome.declarativeNetRequest.Rule[] = [];
-  if (tabIds.length) {
-    const allowed = settings.siteRules.filter(r => r.action !== 'block' && !r.pattern.includes('://')).map(r => r.pattern.replace(/^\*\./, ''));
-    const groups: Array<[string, string[]]> = Object.entries(CATEGORIES)
-      .filter(([id]) => settings.blockedCategories[id])
-      .map(([id, c]) => [id, c.domains.filter(d => !allowed.some(a => matchesDomain(d, a) || matchesDomain(a, d)))]);
-    const custom = [...settings.customBlocked, ...settings.siteRules.filter(r => r.action === 'block').map(r => r.pattern)]
-      .filter(p => !p.includes('://')).map(p => p.replace(/^\*\./, '').replace(/\/.*$/, '')).filter(Boolean);
-    if (custom.length)
-      groups.push(['custom', custom]);
-    let id = RULE_BASE;
-    for (const [category, domains] of groups) {
-      if (!domains.length)
-        continue;
-      addRules.push({
-        id: id++,
-        priority: 1,
-        action: {
-          type: chrome.declarativeNetRequest.RuleActionType.REDIRECT,
-          redirect: { regexSubstitution: `${chrome.runtime.getURL('ui/blocked.html')}?category=${category}#\\0` },
-        },
-        condition: {
-          regexFilter: '^.+$',
-          requestDomains: domains,
-          tabIds,
-          resourceTypes: [chrome.declarativeNetRequest.ResourceType.MAIN_FRAME],
-        },
-      });
-      // Blocked sites embedded in a page (an iframe) do not load either.
-      addRules.push({
-        id: id++,
-        priority: 1,
-        action: { type: chrome.declarativeNetRequest.RuleActionType.BLOCK },
-        condition: { requestDomains: domains, tabIds, resourceTypes: [chrome.declarativeNetRequest.ResourceType.SUB_FRAME] },
-      });
-    }
-    // A host name ending in a dot ("bank.com.") is the same site but slips past domain lists.
-    // Real sites never need it, so agent tabs may not load such addresses at all.
-    addRules.push({
-      id: id++,
-      priority: 2,
-      action: {
-        type: chrome.declarativeNetRequest.RuleActionType.REDIRECT,
-        redirect: { regexSubstitution: `${chrome.runtime.getURL('ui/blocked.html')}?category=rule#\\0` },
-      },
-      condition: {
-        regexFilter: '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$',
-        tabIds,
-        resourceTypes: [chrome.declarativeNetRequest.ResourceType.MAIN_FRAME],
-      },
+  const rules: DnrRule[] = [];
+  if (!tabIds.length)
+    return rules;
+  // Main frames go to the blocked page; frames embedded in a page simply do not load.
+  const block = (priority: number, category: string, condition: Omit<chrome.declarativeNetRequest.RuleCondition, 'tabIds' | 'resourceTypes'>, regexFilter = '^.+$') => {
+    rules.push({
+      id: 0, priority,
+      action: { type: RuleActionType.REDIRECT, redirect: { regexSubstitution: blockedPage(category) } },
+      condition: { ...condition, regexFilter, tabIds, resourceTypes: [ResourceType.MAIN_FRAME] },
     });
-    addRules.push({
-      id: id++,
-      priority: 2,
-      action: { type: chrome.declarativeNetRequest.RuleActionType.BLOCK },
-      condition: { regexFilter: '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$', tabIds, resourceTypes: [chrome.declarativeNetRequest.ResourceType.SUB_FRAME] },
+    rules.push({
+      id: 0, priority,
+      action: { type: RuleActionType.BLOCK },
+      condition: { ...condition, ...(condition.requestDomains ? {} : { regexFilter }), tabIds, resourceTypes: [ResourceType.SUB_FRAME] },
+    });
+  };
+  const allow = (priority: number, condition: Omit<chrome.declarativeNetRequest.RuleCondition, 'tabIds' | 'resourceTypes'>) => {
+    rules.push({ id: 0, priority, action: { type: RuleActionType.ALLOW }, condition: { ...condition, tabIds, resourceTypes: [ResourceType.MAIN_FRAME, ResourceType.SUB_FRAME] } });
+  };
+
+  // 1. Blocked categories, minus the sites unblocked in them.
+  for (const [id, category] of Object.entries(CATEGORIES)) {
+    const domains = category.domains.filter(d => categorySiteBlocked(settings, id, d));
+    if (domains.length)
+      block(CATEGORY_PRIORITY, id, { requestDomains: domains });
+  }
+
+  // 2. Your rules, grouped by priority. allow and ask both let the page load (ask is asked by the next tool call).
+  const byPriority = new Map<string, { priority: number; action: 'block' | 'allow'; domains: string[] }>();
+  for (const rule of settings.siteRules) {
+    const action = rule.action === 'block' ? 'block' : 'allow';
+    const priority = rulePriority(rule.pattern);
+    if (rule.pattern.includes('://')) {
+      // A URL prefix. Skip ones RE2 or the filter syntax could misread; blockedBy still checks them.
+      const prefix = rule.pattern.replace(/\*$/, '');
+      if (!/^[\x21-\x7e]+$/.test(prefix))
+        continue;
+      const regex = `^${escapeRegex(prefix)}.*$`;
+      if (action === 'block')
+        block(priority, 'rule', {}, regex);
+      else
+        allow(priority, { regexFilter: regex });
+      continue;
+    }
+    const key = `${action}:${priority}`;
+    const group = byPriority.get(key) ?? { priority, action, domains: [] };
+    group.domains.push(domainOf(rule.pattern));
+    byPriority.set(key, group);
+  }
+  for (const group of byPriority.values()) {
+    if (group.action === 'block')
+      block(group.priority, 'rule', { requestDomains: group.domains });
+    else
+      allow(group.priority, { requestDomains: group.domains });
+  }
+
+  // 3. A host name ending in a dot ("bank.com.") is the same site but slips past domain lists.
+  // Real sites never need it, so agent tabs may not load such addresses at all, whatever the rules say.
+  block(TRAILING_DOT_PRIORITY, 'rule', {}, '^https?://[^/?#]*\\.(:[0-9]+)?([/?#].*)?$');
+
+  rules.forEach((rule, i) => { rule.id = RULE_BASE + i; });
+  return rules;
+}
+
+async function writeBlockRules(tabIds: number[]): Promise<void> {
+  const addRules = await buildBlockRules(tabIds);
+  const existing = await chrome.declarativeNetRequest.getSessionRules().catch(() => [] as DnrRule[]);
+  const removeRuleIds = existing.map(r => r.id).filter(id => id >= RULE_BASE);
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules });
+  } catch (error) {
+    // Chrome rejects the whole update if one rule is bad. Never let a bad site rule turn blocking off:
+    // keep the categories and the trailing-dot rule, which are always valid.
+    console.warn('Agent in Chrome: cannot update block rules, using categories only', error);
+    const safe = addRules.filter(r => r.priority === CATEGORY_PRIORITY || r.priority === TRAILING_DOT_PRIORITY);
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules: safe }).catch(e => {
+      console.warn('Agent in Chrome: cannot update block rules', e);
     });
   }
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds, addRules }).catch(error => {
-    console.warn('Agent in Chrome: cannot update block rules', error);
-  });
 }
 
 sessions.blockRulesUpdater = updateBlockRules;

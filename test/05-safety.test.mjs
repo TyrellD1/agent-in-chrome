@@ -3,10 +3,13 @@ import { after, before, describe, test } from 'node:test';
 import { connect, refOf, sleep, startBrowser, startMcp, startServer, textOf, waitFor } from './harness.mjs';
 
 let server, browser, a, admin;
+const MAPPED = ['betfair.com', 'williamhill.com', 'ladbrokes.com'];
 
 before(async () => {
   server = await startServer();
-  browser = await startBrowser({ name: 'safety' });
+  // A few sites from the gambling list resolve to the fixture server, so per-site unblocks can be checked
+  // with real page loads. Every other blocked site is stopped before any lookup.
+  browser = await startBrowser({ name: 'safety', extraArgs: [`--host-resolver-rules=${MAPPED.map(d => `MAP ${d} 127.0.0.1, MAP *.${d} 127.0.0.1`).join(', ')}`] });
   a = await connect(browser, { name: 'agent' });
   // A second session plays the user: it answers browser questions while the agent's call waits.
   admin = await connect(browser, { name: 'admin' });
@@ -21,6 +24,8 @@ after(async () => {
 });
 
 const js = async expr => textOf(await a.call('javascript_tool', { action: 'javascript_exec', text: expr }));
+const site = (host, p = '/index.html') => `http://${host}:${server.port}${p}`;
+const resetSafety = () => a.debug('settings', { settings: { siteRules: [], blockedCategories: { financial: true, gambling: true, adult: true, piracy: true }, unblockedSites: {} } });
 const currentUrl = async () => {
   const ctx = await a.call('tabs_context_mcp', {});
   return ctx.structured.tabs.find(t => t.tabId === ctx.structured.currentTabId).url;
@@ -140,6 +145,119 @@ describe('blocked sites', () => {
       assert.match(textOf(refused), /did not allow/);
     } finally {
       await a.debug('settings', { settings: { sitePolicy: 'allow' } });
+    }
+  });
+});
+
+describe('category catch-all and per-site unblocks', () => {
+  after(resetSafety);
+
+  test('the catch-all: a category turned off lets all its sites open, turned on blocks them all', async () => {
+    await a.debug('settings', { settings: { blockedCategories: { gambling: false } } });
+    assert.match(textOf(await a.call('navigate', { url: site('www.betfair.com') })), /Fixture home/);
+    assert.match(textOf(await a.call('navigate', { url: site('sports.williamhill.com') })), /Fixture home/);
+    // Other categories stay on.
+    assert.match(textOf(await a.raw('navigate', { url: 'https://www.paypal.com/' })), /blocked for agents/);
+    await a.debug('settings', { settings: { blockedCategories: { gambling: true } } });
+    for (const host of ['www.betfair.com', 'sports.williamhill.com', 'ladbrokes.com']) {
+      const r = await a.raw('navigate', { url: site(host) });
+      assert.equal(r.isError, true, host);
+      assert.match(textOf(r), /blocked for agents \(Gambling\)/, host);
+    }
+  });
+
+  test('one site unblocked in a blocked category opens; the rest of the category stays blocked', async () => {
+    await a.debug('settings', { settings: { blockedCategories: { gambling: true }, unblockedSites: { gambling: ['betfair.com'] } } });
+    assert.match(textOf(await a.call('navigate', { url: site('www.betfair.com') })), /Fixture home/);
+    const r = await a.raw('navigate', { url: site('www.williamhill.com') });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /Gambling/);
+  });
+
+  test('network rules follow per-site unblocks: links and redirects reach the unblocked site, not the others', async () => {
+    await a.debug('settings', { settings: { blockedCategories: { gambling: true }, unblockedSites: { gambling: ['betfair.com'] } } });
+    // A link (a script setting location) to the unblocked site loads it.
+    await a.call('navigate', { url: server.url('/index.html') });
+    await a.call('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(site('www.betfair.com', '/form.html'))}; 1` });
+    await waitFor(async () => (await currentUrl()).startsWith(site('www.betfair.com', '/form.html')), { message: 'the unblocked site to load' });
+    assert.match(await js('document.title'), /Form page/);
+    // A server redirect to a still-blocked site in the same category lands on the blocked page.
+    await a.call('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(server.url('/redirect?to=' + encodeURIComponent(site('www.williamhill.com'))))}; 1` });
+    const url = await waitFor(async () => { const u = await currentUrl(); return u.includes('blocked.html') && u; }, { message: 'redirect to the blocked page' });
+    assert.match(url, /category=gambling/);
+    assert.match(url, /williamhill/);
+    // A server redirect to the unblocked site goes through.
+    await a.call('navigate', { url: server.url('/redirect?to=' + encodeURIComponent(site('www.betfair.com'))) });
+    assert.ok((await currentUrl()).startsWith(site('www.betfair.com')));
+    const rules = (await a.debug('block-rules')).structured.rules;
+    const gambling = rules.find(r => r.action.type === 'redirect' && r.action.redirect.regexSubstitution.includes('category=gambling'));
+    assert.ok(gambling.condition.requestDomains.includes('williamhill.com'));
+    assert.ok(!gambling.condition.requestDomains.includes('betfair.com'));
+  });
+
+  test('blocking a site again after unblocking it takes effect for links too', async () => {
+    await a.debug('settings', { settings: { unblockedSites: { gambling: ['betfair.com'] } } });
+    await a.call('navigate', { url: site('www.betfair.com') });
+    await a.debug('settings', { settings: { unblockedSites: {} } });
+    await a.call('navigate', { url: server.url('/index.html') });
+    await a.raw('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(site('www.betfair.com'))}; 1` });
+    await waitFor(async () => (await currentUrl()).includes('blocked.html'), { message: 'blocked again' });
+  });
+
+  test('site rules come first, and the most specific rule wins whatever the order', async () => {
+    for (const siteRules of [
+      [{ pattern: 'betfair.com', action: 'block' }, { pattern: 'www.betfair.com', action: 'allow' }],
+      [{ pattern: 'www.betfair.com', action: 'allow' }, { pattern: 'betfair.com', action: 'block' }],
+    ]) {
+      await a.debug('settings', { settings: { siteRules, unblockedSites: {} } });
+      // The category blocks betfair.com, but the allow rule for www wins over it and over the block rule.
+      assert.match(textOf(await a.call('navigate', { url: site('www.betfair.com') })), /Fixture home/);
+      const r = await a.raw('navigate', { url: site('sports.betfair.com') });
+      assert.equal(r.isError, true);
+      assert.match(textOf(r), /site rules/);
+      // Through the network rules too.
+      await a.call('navigate', { url: server.url('/index.html') });
+      await a.call('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(site('www.betfair.com', '/article.html'))}; 1` });
+      await waitFor(async () => (await currentUrl()).startsWith(site('www.betfair.com', '/article.html')), { message: 'allowed by the more specific rule' });
+      await a.call('navigate', { url: server.url('/index.html') });
+      await a.raw('javascript_tool', { action: 'javascript_exec', text: `location.href = ${JSON.stringify(site('sports.betfair.com'))}; 1` });
+      const url = await waitFor(async () => { const u = await currentUrl(); return u.includes('blocked.html') && u; }, { message: 'blocked by the rule' });
+      assert.match(url, /category=rule/);
+    }
+    await a.debug('settings', { settings: { siteRules: [] } });
+  });
+
+  test('settings saved by the earlier version load and are migrated', async () => {
+    // Version 1: no version number, blocked sites in customBlocked, only some categories stored, messy rules.
+    const stored = (await a.debug('settings-raw', { raw: {
+      browserName: 'Old profile',
+      blockedCategories: { gambling: false },
+      customBlocked: ['localhost'],
+      siteRules: [{ pattern: 'HTTPS://WWW.Example.COM/', action: 'allow' }, { pattern: 'ladbrokes.com', action: 'ask' }, { pattern: 'not a site', action: 'block' }],
+    } })).structured;
+    try {
+      assert.equal(stored.version, 2);
+      assert.equal(stored.customBlocked, undefined);
+      assert.equal(stored.browserName, 'Old profile');
+      assert.deepEqual(stored.blockedCategories, { financial: true, gambling: false, adult: true, piracy: true });
+      assert.deepEqual(stored.unblockedSites, {});
+      assert.deepEqual(stored.siteRules, [
+        { pattern: 'localhost', action: 'block' },
+        { pattern: 'www.example.com', action: 'allow' },
+        { pattern: 'ladbrokes.com', action: 'ask' },
+      ]);
+      // The migrated settings are what the agent gets.
+      const blocked = await a.raw('navigate', { url: server.otherOrigin('/index.html') });
+      assert.equal(blocked.isError, true);
+      assert.match(textOf(blocked), /site rules/);
+      assert.match(textOf(await a.call('navigate', { url: site('www.williamhill.com') })), /Fixture home/);
+      assert.match(textOf(await a.raw('navigate', { url: 'https://www.paypal.com/' })), /blocked for agents/);
+      // Unblocked sites that are not in the category's list are dropped.
+      await a.debug('settings', { settings: { unblockedSites: { gambling: ['betfair.com', 'example.org'], nope: ['x.com'] } } });
+      assert.deepEqual((await a.debug('settings-get')).structured.unblockedSites, { gambling: ['betfair.com'] });
+    } finally {
+      await a.debug('settings', { settings: { browserName: '' } });
+      await resetSafety();
     }
   });
 });

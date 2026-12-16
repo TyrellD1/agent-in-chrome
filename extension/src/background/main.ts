@@ -10,7 +10,7 @@ import { forgetTab } from './page';
 import { answerQuestion, blockedBy, pendingQuestion, startQuestion, updateBlockRules } from './policy';
 import { deleteTask, listTasks, onAlarm, onSpawned, runTask, syncAlarms, upsertTask } from './scheduler';
 import { sessions, type Session } from './sessions';
-import { getDeviceId, getSettings, saveSettings } from './settings';
+import { getDeviceId, getSettings, migrateStoredSettings, saveSettings } from './settings';
 import { callTool, hasTool } from './tools/index';
 import { errorMessage } from './util';
 import { addRecordedStep, deleteWorkflow, listWorkflows, recordingState, saveWorkflow, startRecording, stopRecording } from './workflows';
@@ -319,7 +319,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-chrome.runtime.onInstalled.addListener(() => void getSettings());
+// Settings saved by an older version are brought up to date as soon as the new version is installed.
+chrome.runtime.onInstalled.addListener(() => void migrateStoredSettings());
 
 async function start(): Promise<void> {
   sessions.installListeners();

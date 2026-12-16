@@ -5,7 +5,7 @@ import { bridge } from '../bridge';
 import { setStopped } from '../indicator';
 import { answerQuestion, askUser } from '../policy';
 import { sessions } from '../sessions';
-import { saveSettings } from '../settings';
+import { getSettings, migrateStoredSettings, saveSettings } from '../settings';
 import { text, ToolError } from '../util';
 import { startRecording, stopRecording } from '../workflows';
 import { listTasks, runTask, upsertTask } from '../scheduler';
@@ -48,6 +48,21 @@ export const debugTool: ToolFn = async (ctx, args) => {
     case 'settings':
       await saveSettings(args.settings ?? {});
       return text('ok');
+    case 'settings-get': {
+      const settings = await getSettings();
+      return text(JSON.stringify(settings), settings);
+    }
+    case 'settings-raw': {
+      // Stores settings exactly as given (as an older version would have saved them), then loads them.
+      await chrome.storage.local.set({ settings: args.raw });
+      await migrateStoredSettings();
+      const { settings: stored } = await chrome.storage.local.get('settings');
+      return text(JSON.stringify(stored), stored);
+    }
+    case 'block-rules': {
+      const rules = await chrome.declarativeNetRequest.getSessionRules();
+      return text(JSON.stringify(rules), { rules });
+    }
     case 'answer':
       if (!lastQuestion)
         throw new ToolError('No question pending');

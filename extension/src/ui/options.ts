@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../background/blocklist';
-import { DEFAULT_SETTINGS, type Settings } from '../background/settings';
+import { normalizeSettings, type Settings } from '../background/settings';
 
 const COLORS: Record<string, string> = {
   grey: '#9aa0a6', blue: '#4c8bf5', red: '#ea4335', yellow: '#f9ab00', green: '#34a853',
@@ -18,12 +18,8 @@ function h(tag: string, attrs: Record<string, string> = {}, ...children: Array<N
 }
 
 async function loadSettings(): Promise<Settings> {
-  const { settings } = await chrome.storage.local.get('settings') as { settings?: Partial<Settings> };
-  return {
-    ...DEFAULT_SETTINGS, ...settings,
-    screenshot: { ...DEFAULT_SETTINGS.screenshot, ...settings?.screenshot },
-    blockedCategories: { ...DEFAULT_SETTINGS.blockedCategories, ...settings?.blockedCategories },
-  };
+  const { settings } = await chrome.storage.local.get('settings') as { settings?: Record<string, unknown> };
+  return normalizeSettings(settings);
 }
 
 function radio(name: string, value: string): void {
@@ -100,7 +96,7 @@ async function renderSafety(): Promise<void> {
   ($('allowJavascript') as HTMLInputElement).checked = s.allowJavascript;
   ($('indicator') as HTMLInputElement).checked = s.indicator;
   ($('confirmTimeout') as HTMLInputElement).value = String(s.confirmTimeout);
-  ($('rules') as HTMLTextAreaElement).value = [...s.siteRules.map(r => `${r.action} ${r.pattern}`), ...s.customBlocked.map(p => `block ${p}`)].join('\n');
+  ($('rules') as HTMLTextAreaElement).value = s.siteRules.map(r => `${r.action} ${r.pattern}`).join('\n');
   const box = $('categories');
   box.textContent = '';
   for (const [id, c] of Object.entries(CATEGORIES)) {
@@ -140,7 +136,6 @@ $('save-safety').addEventListener('click', async () => {
       confirmTimeout: Number(($('confirmTimeout') as HTMLInputElement).value) || 120,
       blockedCategories,
       siteRules,
-      customBlocked: [],
     },
   });
   $('safety-saved').textContent = 'Saved.';

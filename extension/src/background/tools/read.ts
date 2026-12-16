@@ -1,8 +1,8 @@
-import { callFrame, ensureAgent, frames, parseRef } from '../page';
+import { callFrame, childFrames, ensureAgent, frames, parseRef } from '../page';
 import { capLines, text, ToolError } from '../util';
 import { useTab, type ToolFn } from './common';
 
-interface Item { depth: number; line?: string; frame?: number }
+interface Item { depth: number; line?: string; frame?: string }
 
 /** Builds the outline of a frame and splices in its child frames' outlines. */
 async function outline(tabId: number, frameId: number, opts: Record<string, unknown>, budget: { frames: number }): Promise<{ lines: string[]; header?: string; truncated?: boolean }> {
@@ -10,15 +10,19 @@ async function outline(tabId: number, frameId: number, opts: Record<string, unkn
   const lines: string[] = [];
   let truncated = snap.truncated;
   const interactive = opts.filter === 'interactive';
+  const kids = snap.items.some(i => i.frame !== undefined) ? await childFrames(tabId, frameId) : new Map<string, number>();
   for (const item of snap.items) {
     if (item.line !== undefined) {
       lines.push(`${'  '.repeat(interactive ? 0 : item.depth)}${item.line}`);
       continue;
     }
-    if (item.frame === undefined || item.frame < 0 || budget.frames-- <= 0)
+    if (item.frame === undefined)
+      continue;
+    const childId = kids.get(item.frame);
+    if (childId === undefined || budget.frames-- <= 0)
       continue;
     try {
-      const child = await outline(tabId, item.frame, { ...opts, refId: undefined, baseDepth: interactive ? 0 : item.depth }, budget);
+      const child = await outline(tabId, childId, { ...opts, refId: undefined, baseDepth: interactive ? 0 : item.depth }, budget);
       lines.push(...child.lines);
       truncated ||= child.truncated;
     } catch (error: any) {

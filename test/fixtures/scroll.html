@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Scroll</title></head>
+<body style="margin:0">
+<h1>Top of page</h1>
+<div style="height:3000px;background:linear-gradient(#fff,#ccf)"></div>
+<button id="far" onclick="this.textContent='Far clicked'">Far button</button>
+<div id="box" style="height:200px;width:400px;overflow:auto;border:1px solid"><div style="height:1500px">Inner scroll area<p style="margin-top:1200px">Inner bottom</p></div></div>
+<div style="height:500px"></div>
+<script>window.addEventListener('scroll', () => document.title = 'Scroll ' + Math.round(scrollY));</script>
+</body></html>

@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Form page</title>
+<style>label{display:block;margin:6px 0}</style></head>
+<body>
+<h1>Sign up</h1>
+<form id="f" onsubmit="event.preventDefault(); show()">
+  <label>Full name <input id="name" name="name" type="text" placeholder="Jane Doe"></label>
+  <label>Email <input id="email" name="email" type="email"></label>
+  <label>Age <input id="age" name="age" type="number"></label>
+  <label>Bio <textarea id="bio" name="bio"></textarea></label>
+  <label>Country <select id="country" name="country"><option value="">Pick one</option><option value="es">Spain</option><option value="fr">France</option><option value="us">United States</option></select></label>
+  <label><input id="terms" name="terms" type="checkbox"> I agree to the terms</label>
+  <fieldset><legend>Plan</legend>
+    <label><input type="radio" name="plan" value="free"> Free</label>
+    <label><input type="radio" name="plan" value="pro"> Pro</label>
+  </fieldset>
+  <label>Volume <input id="vol" name="vol" type="range" min="0" max="10" value="2"></label>
+  <label>Date <input id="date" name="date" type="date"></label>
+  <div id="notes" contenteditable="true" aria-label="Notes" style="border:1px solid #999;min-height:30px"></div>
+  <div id="ariacheck" role="checkbox" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', this.getAttribute('aria-checked')!=='true')">Subscribe</div>
+  <button type="submit">Create account</button>
+  <button type="button" disabled>Disabled thing</button>
+</form>
+<pre id="result"></pre>
+<script>
+const events = [];
+for (const el of document.querySelectorAll('input,textarea,select')) {
+  el.addEventListener('input', () => events.push('input:' + (el.name || el.id)));
+  el.addEventListener('change', () => events.push('change:' + (el.name || el.id)));
+}
+function show() {
+  const d = Object.fromEntries(new FormData(document.getElementById('f')));
+  d.notes = document.getElementById('notes').innerText;
+  d.subscribe = document.getElementById('ariacheck').getAttribute('aria-checked');
+  document.getElementById('result').textContent = JSON.stringify(d);
+}
+</script>
+</body></html>

@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shop</title></head>
+<body>
+<h1>Coffee beans</h1>
+<p>Price: 12.00 EUR</p>
+<button id="buy" onclick="document.getElementById('st').textContent='ORDERED'">Buy now</button>
+<button id="cart" onclick="document.getElementById('st').textContent='in cart'">Add to cart</button>
+<button id="del" onclick="document.getElementById('st').textContent='DELETED'">Delete account</button>
+<input id="q" aria-label="Search" onkeydown="if(event.key==='Enter') document.getElementById('st').textContent='searched'">
+<form onsubmit="event.preventDefault(); document.getElementById('st').textContent='PAID'"><input id="card" aria-label="Card number"><button>Pay 12.00 EUR</button></form>
+<p id="st"></p>
+</body></html>

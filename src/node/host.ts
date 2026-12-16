@@ -24,7 +24,7 @@ export async function runNativeHost(): Promise<void> {
 
   const socketPath = path.join(dir, `${process.pid}.sock`);
   const infoPath = path.join(dir, `${process.pid}.json`);
-  const info: HostInfo = { pid: process.pid, socket: socketPath, startedAt: Date.now(), hostVersion: VERSION };
+  const info: HostInfo = { pid: process.pid, socket: socketPath, startedAt: Date.now(), hostVersion: VERSION, testMode: process.env.AIC_TEST_MODE === '1' };
   log(`started; origin=${process.argv.find(a => a.startsWith('chrome-extension://')) ?? '?'} socket=${socketPath}`);
 
   // ── native messaging (stdin/stdout) ──

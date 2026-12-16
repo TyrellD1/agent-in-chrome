@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Inner</title></head>
+<body style="margin:10px">
+<script>const who = new URLSearchParams(location.search).get('who'); document.write('<h2>Inner ' + who + '</h2>');</script>
+<button id="b" style="margin-top:20px" onclick="this.textContent = 'Pressed ' + who">Press me</button>
+<input id="i" aria-label="Inner field">
+</body></html>

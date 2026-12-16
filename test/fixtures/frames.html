@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Frames</title></head>
+<body style="margin:0">
+<h1>Frames</h1>
+<p>Top text</p>
+<iframe id="same" src="/frame-inner.html?who=same" style="width:500px;height:200px;border:1px solid"></iframe>
+<iframe id="cross" style="width:500px;height:200px;border:1px solid;margin-left:20px"></iframe>
+<script>document.getElementById('cross').src = location.href.replace('127.0.0.1', 'localhost').replace('frames.html', 'frame-inner.html?who=cross');</script>
+</body></html>

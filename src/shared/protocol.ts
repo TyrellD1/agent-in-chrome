@@ -56,6 +56,8 @@ export interface HostInfo {
   socket: string;
   startedAt: number;
   hostVersion: string;
+  /** Set by the test harness through the host's environment; enables the _debug tool. */
+  testMode?: boolean;
   browser?: BrowserInfo;
 }
 

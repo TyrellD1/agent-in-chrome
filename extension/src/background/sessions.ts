@@ -164,7 +164,7 @@ class SessionManager {
     const group = matches[0];
     session.groupId = group.id;
     session.windowId = group.windowId;
-    session.title = this.uniqueTitle(session.name);
+    session.title = this.uniqueTitle(session.name, session);
     await this.groupChange(() => chrome.tabGroups.update(group.id, { color: session.color, title: session.title })).catch(() => {});
     const tabs = await chrome.tabs.query({ groupId: group.id });
     for (const tab of tabs) {
@@ -174,8 +174,8 @@ class SessionManager {
     session.currentTabId = tabs.find(t => t.active)?.id ?? tabs[0]?.id;
   }
 
-  private uniqueTitle(name: string): string {
-    const taken = new Set(this.all().map(s => s.title));
+  private uniqueTitle(name: string, self?: Session): string {
+    const taken = new Set(this.all().filter(s => s !== self).map(s => s.title));
     if (!taken.has(name))
       return name;
     for (let i = 2; ; i++) {

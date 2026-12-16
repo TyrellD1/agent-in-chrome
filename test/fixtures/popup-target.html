@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Popup target</title></head>
+<body>
+<h1>Popup target</h1>
+<button id="reply" onclick="this.textContent='Replied'; window.opener && window.opener.postMessage('hello from popup', '*')">Reply to opener</button>
+<p id="opener"></p>
+<script>document.getElementById('opener').textContent = 'has opener: ' + !!window.opener;</script>
+</body></html>

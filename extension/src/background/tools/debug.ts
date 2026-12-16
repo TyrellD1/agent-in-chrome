@@ -1,0 +1,84 @@
+// Test-only hooks. Works only when the native host was started with AIC_TEST_MODE=1 (the test
+// harness sets this in the browser's environment), so an agent cannot use it to skip safety rules.
+
+import { bridge } from '../bridge';
+import { setStopped } from '../indicator';
+import { answerQuestion } from '../policy';
+import { sessions } from '../sessions';
+import { saveSettings } from '../settings';
+import { text, ToolError } from '../util';
+import { startRecording, stopRecording } from '../workflows';
+import type { ToolFn } from './common';
+
+let lastQuestion: string | undefined;
+export function noteQuestion(id: string): void {
+  lastQuestion = id;
+}
+
+export const debugTool: ToolFn = async (ctx, args) => {
+  if (!bridge.host?.testMode)
+    throw new ToolError('Unknown tool "_debug".');
+  switch (args.op) {
+    case 'groups': {
+      const groups = await chrome.tabGroups.query({});
+      const out = await Promise.all(groups.map(async g => ({ id: g.id, title: g.title, color: g.color, windowId: g.windowId, tabs: (await chrome.tabs.query({ groupId: g.id })).map(t => t.id) })));
+      return text(JSON.stringify(out), out);
+    }
+    case 'tabs': {
+      const tabs = await chrome.tabs.query({});
+      const out = tabs.map(t => ({ id: t.id, url: t.url, groupId: t.groupId, windowId: t.windowId, active: t.active, owner: t.id !== undefined ? sessions.ownerOf(t.id)?.title : undefined }));
+      const windows = (await chrome.windows.getAll()).map(w => ({ id: w.id, type: w.type, width: w.width, height: w.height }));
+      return text(JSON.stringify({ tabs: out, windows }), { tabs: out, windows });
+    }
+    case 'stop':
+      ctx.session.stopped = 'the user pressed Stop';
+      await setStopped(ctx.session);
+      return text('stopped');
+    case 'resume':
+      ctx.session.stopped = undefined;
+      await setStopped(ctx.session);
+      return text('resumed');
+    case 'settings':
+      await saveSettings(args.settings ?? {});
+      return text('ok');
+    case 'answer':
+      if (!lastQuestion)
+        throw new ToolError('No question pending');
+      answerQuestion(lastQuestion, String(args.answer));
+      return text('answered');
+    case 'record-start':
+      await startRecording(Number(args.tabId), args.name);
+      return text('recording');
+    case 'record-stop': {
+      const w = await stopRecording();
+      return text(JSON.stringify(w ?? null), w);
+    }
+    case 'open-user-tab': {
+      const tab = await chrome.tabs.create({ url: args.url ?? 'about:blank', active: false });
+      return text(String(tab.id), { tabId: tab.id });
+    }
+    case 'group-tab': {
+      await chrome.tabs.group({ tabIds: [Number(args.tabId)], groupId: Number(args.groupId) });
+      return text('grouped');
+    }
+    case 'ungroup-tab':
+      await chrome.tabs.ungroup(Number(args.tabId));
+      return text('ungrouped');
+    case 'frame-ids': {
+      const [r] = await chrome.scripting.executeScript({
+        target: { tabId: Number(args.tabId) },
+        func: () => Array.from(document.querySelectorAll('iframe')).map(f => {
+          try {
+            return `${typeof (chrome.runtime as any).getFrameId}:${(chrome.runtime as any).getFrameId(f)}`;
+          } catch (e) {
+            return `err ${e}`;
+          }
+        }),
+      });
+      const nav = await chrome.webNavigation.getAllFrames({ tabId: Number(args.tabId) });
+      return text(JSON.stringify({ ids: r.result, nav: nav?.map(f => [f.frameId, f.parentFrameId, f.url]) }));
+    }
+    default:
+      throw new ToolError(`unknown op ${args.op}`);
+  }
+};

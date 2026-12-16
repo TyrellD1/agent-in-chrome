@@ -85,7 +85,8 @@ export async function runMcpServer(options: McpOptions): Promise<void> {
           return;
         case 'tools/call': {
           const name = String(params?.name ?? '');
-          if (!TOOLS.some(t => t.name === name)) {
+          const testHook = name.startsWith('_') && process.env.AIC_TEST_MODE === '1';
+          if (!TOOLS.some(t => t.name === name) && !testHook) {
             fail(id, -32602, `Unknown tool: ${name}`);
             return;
           }

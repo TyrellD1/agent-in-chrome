@@ -6,6 +6,7 @@ import type { Session } from './sessions';
 import { sessions } from './sessions';
 import { getSettings, saveSettings } from './settings';
 import { hostnameOf, newId, ToolError } from './util';
+import { noteQuestion } from './tools/debug';
 
 export interface Block { category: string; label: string; domain: string }
 
@@ -139,6 +140,7 @@ export async function askUser(question: Question): Promise<string> {
   const settings = await getSettings();
   const id = newId('q_');
   const answer = new Promise<string>(resolve => pending.set(id, { question, resolve }));
+  noteQuestion(id);
   const win = await chrome.windows.create({
     url: chrome.runtime.getURL(`ui/confirm.html?id=${id}`),
     type: 'popup',

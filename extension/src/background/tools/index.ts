@@ -11,6 +11,7 @@ import { gifCreator } from './gif';
 import { find, getPageText, readPage } from './read';
 import { handleDialog, navigate, resizeWindow, sessionEnd, sessionInfo, tabsClose, tabsContext, tabsCreate } from './tabs';
 import { makeWorkflowRun, workflowGet, workflowsList } from './workflows';
+import { debugTool } from './debug';
 
 const browserBatch: ToolFn = async (ctx, args) => {
   const actions = args.actions;
@@ -57,10 +58,11 @@ const TOOLS: Record<string, ToolFn> = {
   workflow_run: makeWorkflowRun((ctx, name, args) => runTool(ctx.session, name, args, { inBatch: true })),
   _session_info: sessionInfo,
   _session_end: sessionEnd,
+  _debug: debugTool,
 };
 
 /** Tools that work while a session is stopped. */
-const ALWAYS_ALLOWED = new Set(['tabs_context_mcp', '_session_info', '_session_end', 'read_console_messages', 'read_network_requests', 'workflows_list', 'workflow_get', 'gif_creator']);
+const ALWAYS_ALLOWED = new Set(['tabs_context_mcp', '_session_info', '_session_end', '_debug', 'read_console_messages', 'read_network_requests', 'workflows_list', 'workflow_get', 'gif_creator']);
 /** Tools whose effect is worth a GIF frame. */
 const VISUAL = new Set(['computer', 'navigate', 'form_input', 'tabs_create_mcp', 'file_upload', 'upload_image', 'handle_dialog']);
 

@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Popups</title></head>
+<body>
+<h1>Popups</h1>
+<button id="feat" onclick="window.w = window.open('/popup-target.html?k=feat', 'chat', 'width=400,height=500,left=50,top=50')">Open chat popup</button>
+<button id="plain" onclick="window.open('/popup-target.html?k=plain', '_blank')">Open plain tab</button>
+<a id="link" href="/popup-target.html?k=link" target="_blank">Open link in new tab</a>
+<p id="msg"></p>
+<script>window.addEventListener('message', e => document.getElementById('msg').textContent = 'got ' + e.data);</script>
+</body></html>

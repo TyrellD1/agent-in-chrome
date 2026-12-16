@@ -4,7 +4,7 @@
 
 type Opts = Record<string, any>;
 
-interface Item { depth: number; line?: string; frame?: number }
+interface Item { depth: number; line?: string; frame?: string }
 
 (() => {
   const g = globalThis as any;
@@ -27,11 +27,40 @@ interface Item { depth: number; line?: string; frame?: number }
     prefix: 'ref_',
   };
 
-  try {
-    const id = (chrome.runtime as any).getFrameId?.(window);
-    if (typeof id === 'number' && id !== 0)
-      state.prefix = `ref_f${id}_`;
-  } catch {}
+  // Frame identity. Content scripts cannot map an <iframe> element to its extension frame id, so
+  // the parent posts a random token into each child frame; the background asks each child for the
+  // token it got and matches them up.
+  const frameTokens = new WeakMap<Element, string>();
+  let myToken: string | undefined;
+  window.addEventListener('message', event => {
+    const data = event.data;
+    if (window.parent !== window && event.source === window.parent && data && typeof data === 'object' && typeof data.__aicFrameToken === 'string')
+      myToken = data.__aicFrameToken;
+  });
+  function tokenFor(el: Element): string {
+    let token = frameTokens.get(el);
+    if (!token) {
+      token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      frameTokens.set(el, token);
+    }
+    try {
+      (el as HTMLIFrameElement).contentWindow?.postMessage({ __aicFrameToken: token }, '*');
+    } catch {}
+    return token;
+  }
+  function allFrameElements(): Element[] {
+    const out: Element[] = [];
+    const visit = (root: Document | ShadowRoot) => {
+      out.push(...Array.from(root.querySelectorAll('iframe,frame')));
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        const sr = shadowRootOf(el);
+        if (sr)
+          visit(sr);
+      }
+    };
+    visit(document);
+    return out;
+  }
 
   class AgentError extends Error {
     code: string;
@@ -587,12 +616,12 @@ interface Item { depth: number; line?: string; frame?: number }
           flush();
           const name = nameOf(child, role);
           if (filter === 'interactive' && role === 'iframe') {
-            items.push({ depth: 0, frame: frameIdOf(child) });
+            items.push({ depth: 0, frame: tokenFor(child) });
             continue;
           }
           items.push({ depth: filter === 'interactive' ? 0 : depth, line: line(child, role, name, focused, interactive) });
           if (role === 'iframe') {
-            items.push({ depth: depth + 1, frame: frameIdOf(child) });
+            items.push({ depth: depth + 1, frame: tokenFor(child) });
             continue;
           }
           if (child.tagName === 'SELECT') {
@@ -601,7 +630,7 @@ interface Item { depth: number; line?: string; frame?: number }
             continue;
           }
           const leaf = LEAF_ROLES.has(role) && !child.querySelector(INTERACTIVE_SELECTOR.replace(',img,svg', '').replace(',label', ''));
-          if (leaf || depth + 1 > maxDepth)
+          if (leaf || depth + 1 >= maxDepth + baseDepth)
             continue;
           walk(child, filter === 'interactive' ? 0 : depth + 1, noText || NAME_FROM_CONTENT.has(role));
         } else {
@@ -619,7 +648,7 @@ interface Item { depth: number; line?: string; frame?: number }
       const role = roleOf(root) || (isInteractive(root, '') ? 'generic' : 'element');
       items.push({ depth: baseDepth, line: line(root, role, nameOf(root, role), focused, true) });
       if (root.tagName === 'IFRAME' || root.tagName === 'FRAME')
-        items.push({ depth: baseDepth + 1, frame: frameIdOf(root) });
+        items.push({ depth: baseDepth + 1, frame: tokenFor(root) });
       else
         walk(root, baseDepth + 1, false);
     } else {
@@ -641,13 +670,6 @@ interface Item { depth: number; line?: string; frame?: number }
       items.push({ depth, line: `… ${options.length - 25} more options (use form_input with the option text)` });
   }
 
-  function frameIdOf(el: Element): number {
-    try {
-      return (chrome.runtime as any).getFrameId(el);
-    } catch {
-      return -1;
-    }
-  }
 
   function topModal(): string {
     const candidates = Array.from(document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [role="alertdialog"]'));
@@ -1000,14 +1022,14 @@ interface Item { depth: number; line?: string; frame?: number }
     return r.width > 0 && r.height > 0 ? r : null;
   }
 
-  function frameRects(): Array<{ frameId: number; x: number; y: number }> {
-    const out: Array<{ frameId: number; x: number; y: number }> = [];
+  function frameRects(): Array<{ token: string; x: number; y: number }> {
+    const out: Array<{ token: string; x: number; y: number }> = [];
     const visit = (root: Document | ShadowRoot) => {
       for (const el of Array.from(root.querySelectorAll('iframe,frame'))) {
         const r = el.getBoundingClientRect();
         const s = getComputedStyle(el);
         out.push({
-          frameId: frameIdOf(el),
+          token: tokenFor(el),
           x: r.left + el.clientLeft + parseFloat(s.paddingLeft || '0'),
           y: r.top + el.clientTop + parseFloat(s.paddingTop || '0'),
         });
@@ -1301,6 +1323,8 @@ interface Item { depth: number; line?: string; frame?: number }
   const api: Record<string, (...args: any[]) => unknown> = {
     snapshot, find, pageText, resolve, frameRects, formInput, setFiles, dropAt, scrollTo, hit, info, target, locate,
     ping: () => 'pong',
+    myToken: () => myToken ?? null,
+    postTokens: () => allFrameElements().map(tokenFor).length,
   };
 
   g.__aic = {
@@ -1308,6 +1332,11 @@ interface Item { depth: number; line?: string; frame?: number }
     bump(min: number) {
       if (Number.isFinite(min) && min > state.counter)
         state.counter = min;
+    },
+    /** The background tells each frame its id, so refs from subframes are unique in the tab. */
+    frame(id: number) {
+      if (id !== 0)
+        state.prefix = `ref_f${id}_`;
     },
     get counter() {
       return state.counter;

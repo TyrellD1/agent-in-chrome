@@ -1,7 +1,7 @@
 // Calls into the page agent (content/page-agent.ts), which runs in the extension's isolated world
 // in each frame of an owned tab. It is injected on demand, only into the session's own tabs.
 
-import { ToolError } from './util';
+import { sleep, ToolError } from './util';
 
 const AGENT_FILE = 'content/page-agent.js';
 
@@ -52,7 +52,7 @@ export async function callFrame<T = any>(tabId: number, frameId: number, method:
       results = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [frameId] },
         func: agentCall,
-        args: [method, args, frameId === 0 ? refCounters.get(tabId) ?? 0 : 0],
+        args: [method, args, frameId === 0 ? refCounters.get(tabId) ?? 0 : 0, frameId],
         injectImmediately: true,
       });
     } catch (error: any) {
@@ -79,11 +79,12 @@ export async function callFrame<T = any>(tabId: number, frameId: number, method:
 }
 
 // Runs in the page's isolated world. Must be self-contained.
-function agentCall(method: string, args: unknown[], minCounter: number): unknown {
+function agentCall(method: string, args: unknown[], minCounter: number, frameId: number): unknown {
   const agent = (globalThis as any).__aic;
   if (!agent)
     return { __missing: true };
   agent.bump(minCounter);
+  agent.frame?.(frameId);
   const wrap = (v: unknown) => ({ __v: v, __c: agent.counter });
   try {
     const value = agent.call(method, args);
@@ -102,6 +103,31 @@ export async function frames(tabId: number): Promise<FrameInfo[]> {
   return (all ?? []).map(f => ({ frameId: f.frameId, parentFrameId: f.parentFrameId, url: f.url }));
 }
 
+/**
+ * Maps the tokens a parent frame posted into its <iframe> elements to the child frames' ids.
+ * Children without the page agent get it injected; the parent then posts its tokens again.
+ */
+export async function childFrames(tabId: number, parentId: number): Promise<Map<string, number>> {
+  const kids = (await frames(tabId)).filter(f => f.parentFrameId === parentId).slice(0, 40);
+  const map = new Map<string, number>();
+  for (let attempt = 0; attempt < 4 && kids.length; attempt++) {
+    const found = new Set(map.values());
+    const missing = kids.filter(k => !found.has(k.frameId));
+    if (!missing.length)
+      break;
+    await Promise.all(missing.map(async k => {
+      const token = await callFrame<string | null>(tabId, k.frameId, 'myToken').catch(() => null);
+      if (token)
+        map.set(token, k.frameId);
+    }));
+    if (map.size >= kids.length)
+      break;
+    await callFrame(tabId, parentId, 'postTokens').catch(() => {});
+    await sleep(30 * (attempt + 1));
+  }
+  return map;
+}
+
 /** Offset of a frame's viewport inside the top-level viewport, in CSS pixels. */
 export async function frameOffset(tabId: number, frameId: number): Promise<{ x: number; y: number }> {
   if (frameId === 0)
@@ -113,8 +139,10 @@ export async function frameOffset(tabId: number, frameId: number): Promise<{ x: 
   let guard = 0;
   while (current && current.frameId !== 0 && guard++ < 20) {
     const parentId = current.parentFrameId;
-    const rects = await callFrame<Array<{ frameId: number; x: number; y: number }>>(tabId, parentId, 'frameRects');
-    const rect = rects.find(r => r.frameId === current!.frameId);
+    const map = await childFrames(tabId, parentId);
+    const token = [...map].find(([, id]) => id === current!.frameId)?.[0];
+    const rects = await callFrame<Array<{ token: string; x: number; y: number }>>(tabId, parentId, 'frameRects');
+    const rect = token ? rects.find(r => r.token === token) : undefined;
     if (!rect)
       throw new ToolError('Cannot locate the frame on the page (it may be hidden).');
     x += rect.x;

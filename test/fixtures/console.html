@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Console</title></head>
+<body>
+<h1>Console</h1>
+<button onclick="console.log('clicked log', {a: 1}); console.warn('careful'); fetch('/api/echo?x=2', {method:'POST', body:'hi'})">Log more</button>
+<button onclick="setTimeout(() => { throw new Error('boom from click'); })">Throw</button>
+<script>
+console.log('page loaded', 42);
+console.error('an error message');
+console.info('info line');
+fetch('/api/echo?x=1').then(r => r.json());
+fetch('/api/fail');
+</script>
+</body></html>

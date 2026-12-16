@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Keys</title></head>
+<body>
+<h1>Keys</h1>
+<input id="t" aria-label="Type here" autofocus>
+<textarea id="ta" aria-label="Multi line"></textarea>
+<p id="log"></p>
+<script>
+const log = [];
+document.addEventListener('keydown', e => { log.push((e.ctrlKey ? 'C-' : '') + (e.shiftKey ? 'S-' : '') + (e.altKey ? 'A-' : '') + e.key); document.getElementById('log').textContent = log.join(' '); });
+</script>
+</body></html>

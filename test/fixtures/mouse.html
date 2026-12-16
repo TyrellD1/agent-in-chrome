@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mouse</title></head>
+<body style="margin:0">
+<div id="pad" style="position:absolute;left:100px;top:100px;width:400px;height:300px;background:#eef">Pad</div>
+<div id="drag" draggable="false" style="position:absolute;left:600px;top:100px;width:60px;height:60px;background:#f88">Drag</div>
+<div id="hover" style="position:absolute;left:100px;top:450px;width:200px;height:50px;background:#8f8" onmouseenter="this.textContent='hovered'">Hover me</div>
+<p id="log" style="position:absolute;top:520px;left:100px"></p>
+<script>
+const log = [];
+const pad = document.getElementById('pad');
+for (const t of ['click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup']) pad.addEventListener(t, e => { if (t === 'contextmenu') e.preventDefault(); log.push(t + '@' + e.offsetX + ',' + e.offsetY + (e.button ? ':b' + e.button : '') + (e.detail > 1 ? ':d' + e.detail : '') + (e.shiftKey ? ':shift' : '')); document.getElementById('log').textContent = log.join(' '); });
+const d = document.getElementById('drag');
+let dragging = null;
+d.addEventListener('mousedown', e => dragging = [e.clientX - d.offsetLeft, e.clientY - d.offsetTop]);
+document.addEventListener('mousemove', e => { if (dragging) { d.style.left = (e.clientX - dragging[0]) + 'px'; d.style.top = (e.clientY - dragging[1]) + 'px'; } });
+document.addEventListener('mouseup', () => { if (dragging) { dragging = null; log.push('dropped@' + d.offsetLeft + ',' + d.offsetTop); document.getElementById('log').textContent = log.join(' '); } });
+</script>
+</body></html>

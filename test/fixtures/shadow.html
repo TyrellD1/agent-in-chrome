@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shadow DOM</title></head>
+<body>
+<h1>Shadow DOM</h1>
+<open-card></open-card>
+<closed-card></closed-card>
+<p id="log"></p>
+<script>
+customElements.define('open-card', class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({mode:'open'}); r.innerHTML = '<button id="ob">Open shadow button</button><input aria-label="Open shadow input">'; r.querySelector('button').onclick = () => log.textContent = 'open clicked'; }
+});
+customElements.define('closed-card', class extends HTMLElement {
+  constructor() { super(); const r = this.attachShadow({mode:'closed'}); r.innerHTML = '<button>Closed shadow button</button><slot></slot>'; r.querySelector('button').onclick = () => log.textContent = 'closed clicked'; }
+});
+</script>
+</body></html>

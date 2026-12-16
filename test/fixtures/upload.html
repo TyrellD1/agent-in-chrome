@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Upload</title></head>
+<body>
+<h1>Upload</h1>
+<label>Attachment <input id="file" type="file" multiple onchange="list(this.files, 'files')"></label>
+<div id="drop" style="width:300px;height:150px;border:2px dashed #888;margin-top:20px">Drop here</div>
+<p id="files"></p>
+<p id="dropped"></p>
+<script>
+function list(files, id) { document.getElementById(id).textContent = Array.from(files).map(f => f.name + ':' + f.size + ':' + f.type).join(','); }
+const drop = document.getElementById('drop');
+drop.addEventListener('dragover', e => e.preventDefault());
+drop.addEventListener('drop', e => { e.preventDefault(); list(e.dataTransfer.files, 'dropped'); });
+</script>
+</body></html>

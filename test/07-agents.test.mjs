@@ -125,6 +125,18 @@ describe('CLI', () => {
     assert.equal(JSON.parse(groups.stdout).filter(g => g.title === 'cli').length, 1);
   });
 
+  test('a CLI session keeps its tab when the extension reloads', async () => {
+    await cli('go', server.url('/index.html'));
+    // A reload clears the extension's memory and session storage. (A real chrome.runtime.reload()
+    // does not bring a command-line extension back in headless Chromium, so the test drops the same
+    // state and runs the same restore.)
+    const r = await cli('call', '_debug', '{"op":"simulate-reload"}');
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal((await cli('js', 'location.pathname')).stdout.trim(), '/index.html');
+    const groups = await cli('call', '_debug', '{"op":"groups"}', '--json');
+    assert.equal(JSON.parse(groups.stdout).filter(g => g.title === 'cli').length, 1);
+  });
+
   test('--session gives a separate group', async () => {
     const r = await cli('tabs', '--create', '--session', 'other');
     assert.match(r.stdout, /Session "other"/);

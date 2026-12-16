@@ -20,6 +20,9 @@ export const debugTool: ToolFn = async (ctx, args) => {
   if (!bridge.host?.testMode)
     throw new ToolError('Unknown tool "_debug".');
   switch (args.op) {
+    case 'simulate-reload':
+      await sessions.simulateReload();
+      return text('restored');
     case 'groups': {
       const groups = await chrome.tabGroups.query({});
       const out = await Promise.all(groups.map(async g => ({ id: g.id, title: g.title, color: g.color, windowId: g.windowId, tabs: (await chrome.tabs.query({ groupId: g.id })).map(t => t.id) })));

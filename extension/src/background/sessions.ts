@@ -12,6 +12,9 @@ import { isRestrictedUrl, sleep, ToolError, withTimeout } from './util';
 export const DONE_PREFIX = '✓ ';
 const STORAGE_KEY = 'sessions';
 const STOP_KEY = 'aic-stop-latch';
+// Session storage is cleared when the extension reloads (an update, or `aic reload`); this copy in
+// local storage brings sessions back afterwards. restore() keeps only groups that still exist.
+const BACKUP_KEY = 'sessions-backup';
 
 export interface Shot {
   id: string;
@@ -513,22 +516,55 @@ class SessionManager {
 
   private async persist(): Promise<void> {
     clearTimeout(this.persistTimer);
-    this.persistTimer = setTimeout(() => {
-      const data = this.all().map(s => ({
-        spec: s.spec, title: s.title, color: s.color, groupId: s.groupId, windowId: s.windowId,
-        tabs: [...s.tabs], currentTabId: s.currentTabId, agent: s.agent,
-      }));
-      void chrome.storage.session.set({ [STORAGE_KEY]: data, [STOP_KEY]: this.stopLatch });
-    }, 100);
+    this.persistTimer = setTimeout(() => void this.writeNow(), 100);
+  }
+
+  private async writeNow(): Promise<void> {
+    clearTimeout(this.persistTimer);
+    const data = this.all().map(s => ({
+      spec: s.spec, title: s.title, color: s.color, groupId: s.groupId, windowId: s.windowId,
+      tabs: [...s.tabs], currentTabId: s.currentTabId, agent: s.agent,
+    }));
+    await Promise.all([
+      chrome.storage.session.set({ [STORAGE_KEY]: data, [STOP_KEY]: this.stopLatch }),
+      chrome.storage.local.set({ [BACKUP_KEY]: { [STORAGE_KEY]: data, [STOP_KEY]: this.stopLatch } }),
+    ]);
+  }
+
+  /** Tests only: drop what an extension reload drops (memory and session storage), then restore. */
+  async simulateReload(): Promise<void> {
+    await this.writeNow();
+    this.sessions.clear();
+    this.owners.clear();
+    await chrome.storage.session.remove([STORAGE_KEY, STOP_KEY]);
+    await this.restore();
   }
 
   async restore(): Promise<void> {
-    const { [STORAGE_KEY]: data, [STOP_KEY]: latch } = await chrome.storage.session.get([STORAGE_KEY, STOP_KEY]);
+    let { [STORAGE_KEY]: data, [STOP_KEY]: latch } = await chrome.storage.session.get([STORAGE_KEY, STOP_KEY]);
+    // Nothing in session storage: the extension was reloaded (or the browser restarted). Use the
+    // local copy, so live sessions keep their groups and a Stop still holds.
+    let fromBackup = false;
+    if (!Array.isArray(data)) {
+      const { [BACKUP_KEY]: backup } = await chrome.storage.local.get(BACKUP_KEY) as { [BACKUP_KEY]?: Record<string, unknown> };
+      if (backup && typeof backup === 'object') {
+        data = backup[STORAGE_KEY];
+        latch = latch ?? backup[STOP_KEY];
+        fromBackup = true;
+      }
+    }
     if (latch && typeof latch === 'object' && (latch as any).keys)
       this.stopLatch = latch as { all?: string; keys: Record<string, string> };
     if (!Array.isArray(data))
       return;
     for (const item of data) {
+      if (fromBackup) {
+        // After a browser restart the old group ids are gone (or reused by other groups), so only a
+        // group that still exists with the same title is the session's.
+        const group = item.groupId !== undefined ? await chrome.tabGroups.get(item.groupId).catch(() => undefined) : undefined;
+        if (!group || group.title !== item.title)
+          continue;
+      }
       const session = new Session(item.spec, item.title, item.color);
       session.stopped = this.stopReasonFor(session);
       session.groupId = item.groupId;

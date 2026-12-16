@@ -26,6 +26,7 @@ Chromium is killed and the temp dir removed after each suite (`AIC_KEEP_TMP=1` k
 | `06-popups` | `window.open` with features becomes a normal tab in the group with input and opener working, target=_blank and plain window.open, clicks, drags and typing in background tabs |
 | `07-agents` | MCP initialize, tools/list, tools/call, errors, batch, grey group when the server exits, CLI commands and sessions, workflows record and replay, several browsers (list, select, switch) |
 | `08-setup` | `aic install` into a given profile, doctor, scheduled tasks starting an agent that opens a page in its own group, shortcuts, unknown agents |
+| `09-other-extensions` | a password-manager style extension that adds its own frame when a field gets focus (as 1Password does): clicking into fields and typing still work |
 
 Real-agent checks (not in `npm test`, since they need accounts):
 

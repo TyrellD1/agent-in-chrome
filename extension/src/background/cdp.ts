@@ -1,7 +1,58 @@
 // chrome.debugger for the session's tabs: attach, commands, and the console, network and dialog
 // state that tools read later. Only owned tabs are ever attached.
 
-import { hostnameOf, isRestrictedUrl, ToolError } from './util';
+import { hostnameOf, isRestrictedUrl, sleep, ToolError } from './util';
+
+// Chrome refuses chrome.debugger on a page that holds a frame from another extension, and drops an
+// existing attachment when one appears. Password managers do this: 1Password adds its fill menu
+// frame when an input gets focus, so the agent loses the tab right after clicking a field.
+const OTHER_EXTENSION_FRAME = /Cannot access a chrome-extension:\/\/ URL of different extension/i;
+
+/**
+ * Runs in the agent's tab (all frames, isolated world, so chrome.dom can open closed shadow roots):
+ * removes frames that load another extension's pages. Returns how many it removed. Only ever run
+ * on tabs the session owns.
+ */
+function removeOtherExtensionFrames(ownId: string): number {
+  const own = `chrome-extension://${ownId}/`;
+  const shadowOf = (el: Element): ShadowRoot | null => {
+    try {
+      return ((globalThis as any).chrome?.dom?.openOrClosedShadowRoot?.(el) as ShadowRoot | undefined) ?? el.shadowRoot;
+    } catch {
+      return el.shadowRoot; // openOrClosedShadowRoot throws for some elements
+    }
+  };
+  let removed = 0;
+  const visit = (root: Document | ShadowRoot) => {
+    for (const el of Array.from(root.querySelectorAll('*'))) {
+      const shadow = shadowOf(el);
+      if (shadow)
+        visit(shadow);
+      if (!(el instanceof HTMLIFrameElement || el instanceof HTMLFrameElement || el instanceof HTMLEmbedElement || el instanceof HTMLObjectElement))
+        continue;
+      const src = el.getAttribute('src') || el.getAttribute('data') || '';
+      let url = '';
+      try { url = new URL(src, location.href).href; } catch {}
+      if (!url.startsWith('chrome-extension://') || url.startsWith(own))
+        continue;
+      // A frame inside a shadow root belongs to the extension's host element: remove that whole.
+      const host = (el.getRootNode() as ShadowRoot).host;
+      (host && host.isConnected ? host : el).remove();
+      removed++;
+    }
+  };
+  visit(document);
+  return removed;
+}
+
+async function stripOtherExtensionFrames(tabId: number): Promise<number> {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: removeOtherExtensionFrames,
+    args: [chrome.runtime.id],
+  }).catch(() => []);
+  return results.reduce((sum, r) => sum + (typeof r.result === 'number' ? r.result : 0), 0);
+}
 
 export interface ConsoleEntry {
   level: string;      // log, info, warn, error, debug, exception, browser
@@ -79,17 +130,29 @@ export class TabDebugger {
     const url = tab.pendingUrl || tab.url;
     if (isRestrictedUrl(url))
       throw new ToolError(`Tab ${this.tabId} shows ${url}, which browser extensions may not control. Navigate it to a normal web page first.`, 'restricted');
-    try {
-      await chrome.debugger.attach({ tabId: this.tabId }, '1.3');
-    } catch (error: any) {
-      const message = String(error?.message ?? error);
-      if (!/already attached/i.test(message))
-        throw new ToolError(`Cannot control tab ${this.tabId}: ${message}`);
-      // Either this extension attached before its service worker restarted (then commands work),
-      // or DevTools or another extension holds the tab.
-      const ours = await chrome.debugger.sendCommand({ tabId: this.tabId }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false);
-      if (!ours)
-        throw new ToolError(`Cannot control tab ${this.tabId}: DevTools or another extension is debugging it. Close DevTools on that tab and try again.`);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await chrome.debugger.attach({ tabId: this.tabId }, '1.3');
+        break;
+      } catch (error: any) {
+        const message = String(error?.message ?? error);
+        if (OTHER_EXTENSION_FRAME.test(message)) {
+          if (attempt < 3) {
+            await stripOtherExtensionFrames(this.tabId);
+            await sleep(100 * (attempt + 1));
+            continue;
+          }
+          throw new ToolError(`Cannot control tab ${this.tabId}: another extension (often a password manager's fill menu) keeps a frame in this page. Navigate the tab again, or turn off that extension's in-page menu for this site.`, 'blocked_by_other_extension');
+        }
+        if (!/already attached/i.test(message))
+          throw new ToolError(`Cannot control tab ${this.tabId}: ${message}`);
+        // Either this extension attached before its service worker restarted (then commands work),
+        // or DevTools or another extension holds the tab.
+        const ours = await chrome.debugger.sendCommand({ tabId: this.tabId }, 'Runtime.evaluate', { expression: '1' }).then(() => true, () => false);
+        if (!ours)
+          throw new ToolError(`Cannot control tab ${this.tabId}: DevTools or another extension is debugging it. Close DevTools on that tab and try again.`);
+        break;
+      }
     }
     if (this.disposed) {
       await chrome.debugger.detach({ tabId: this.tabId }).catch(() => {});
@@ -116,15 +179,42 @@ export class TabDebugger {
   async send<T = any>(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<T> {
     await this.ensureAttached();
     const target: chrome.debugger.DebuggerSession = sessionId ? { tabId: this.tabId, sessionId } : { tabId: this.tabId };
-    try {
-      return await chrome.debugger.sendCommand(target, method, params) as T;
-    } catch (error: any) {
-      const message = String(error?.message ?? error);
-      if (message.includes('not attached') || message.includes('Detached')) {
-        this.attached = false;
-        throw new ToolError(`Lost control of tab ${this.tabId} (${message}). Try again.`);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await chrome.debugger.sendCommand(target, method, params) as T;
+      } catch (error: any) {
+        const message = String(error?.message ?? error);
+        // Another extension's frame in the page makes Chrome refuse commands (the command did not
+        // run). Remove that frame from the agent's tab and send the command again.
+        if (OTHER_EXTENSION_FRAME.test(message)) {
+          if (attempt < 3) {
+            await stripOtherExtensionFrames(this.tabId);
+            await sleep(100 * (attempt + 1));
+            continue;
+          }
+          throw new ToolError(`Cannot control tab ${this.tabId}: another extension (often a password manager's fill menu) keeps a frame in this page. Navigate the tab again, or turn off that extension's in-page menu for this site.`, 'blocked_by_other_extension');
+        }
+        // Chrome dropped the attachment before this command went out: attach again and send it
+        // once more. It never reached the page.
+        if (message.includes('not attached') && !sessionId && !this.disposed && attempt === 0) {
+          this.attached = false;
+          await this.ensureAttached();
+          continue;
+        }
+        // Chrome dropped the attachment while the page handled an input event. The event did reach
+        // the page (often it caused the drop: focusing a field made a password manager add its
+        // frame), so count it as sent. The next command attaches again, so a click still finishes
+        // with its release instead of being pressed twice.
+        if (message.includes('Detached while handling command') && method.startsWith('Input.')) {
+          this.attached = false;
+          return {} as T;
+        }
+        if (message.includes('not attached') || message.includes('Detached')) {
+          this.attached = false;
+          throw new ToolError(`Lost control of tab ${this.tabId} (${message}). Try again.`);
+        }
+        throw error;
       }
-      throw error;
     }
   }
 

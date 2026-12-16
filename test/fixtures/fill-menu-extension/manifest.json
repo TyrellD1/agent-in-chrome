@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Fill menu stand-in",
+  "description": "Test fixture: acts like a password manager that adds its own frame to pages when an input gets focus.",
+  "version": "1.0",
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle" }],
+  "web_accessible_resources": [{ "resources": ["menu.html"], "matches": ["<all_urls>"] }]
+}

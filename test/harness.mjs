@@ -108,7 +108,7 @@ export async function startServer() {
 }
 
 /** A throwaway headless Chromium with the extension and the native host. */
-export async function startBrowser({ name = 'test', headless = process.env.AIC_TEST_HEADED !== '1', env = {} } = {}) {
+export async function startBrowser({ name = 'test', headless = process.env.AIC_TEST_HEADED !== '1', env = {}, extraExtensions = [] } = {}) {
   const base = fs.mkdtempSync(path.join(process.env.AIC_TEST_TMP || os.tmpdir(), `aic-${name}-`));
   const udd = path.join(base, 'udd');
   const sockDir = path.join(base, 'sock');
@@ -125,8 +125,8 @@ export async function startBrowser({ name = 'test', headless = process.env.AIC_T
   }));
   const args = [
     `--user-data-dir=${udd}`,
-    `--load-extension=${extensionDir}`,
-    `--disable-extensions-except=${extensionDir}`,
+    `--load-extension=${[extensionDir, ...extraExtensions].join(',')}`,
+    `--disable-extensions-except=${[extensionDir, ...extraExtensions].join(',')}`,
     '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-background-networking',
     '--disable-component-update', '--disable-features=Translate,MediaRouter,OptimizationHints', '--password-store=basic',
     '--use-mock-keychain', '--window-size=1280,900', '--disable-gpu',

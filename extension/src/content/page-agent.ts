@@ -1278,6 +1278,45 @@ interface Item { depth: number; line?: string; frame?: string }
     };
   }
 
+  /**
+   * What pressing Enter in the focused element would trigger, for the risky action check: a text
+   * field submits its form (so the form's submit button counts), and in a chat box Enter often
+   * presses the nearby Send button.
+   */
+  function enterTarget(): { text: string; role: string } {
+    const el = deepActiveElement();
+    if (!el || el === document.body || el === document.documentElement)
+      return { text: '', role: '' };
+    const input = el as HTMLInputElement;
+    const isTextField = el.tagName === 'INPUT' && !['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'file', 'range', 'color'].includes(input.type);
+    if (isTextField) {
+      const form = input.form;
+      if (!form)
+        return { text: '', role: '' };
+      const submit = form.querySelector('button:not([type]), button[type=submit], input[type=submit], input[type=image]');
+      const formText = clean([form.getAttribute('action'), form.id, form.getAttribute('name'), form.getAttribute('aria-label')].filter(Boolean).join(' '), 120);
+      if (submit) {
+        const t = target(refFor(submit));
+        return { text: `${t.text} ${formText}`.trim(), role: t.role || 'button' };
+      }
+      return { text: formText, role: 'form' };
+    }
+    if (el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable) {
+      let node: Element | null = el;
+      for (let i = 0; node && i < 5; i++) {
+        node = node.parentElement;
+        const buttons = node ? Array.from(node.querySelectorAll('button, [role=button], input[type=submit]')).slice(0, 12) : [];
+        const send = buttons.find(b => /\b(send|post|reply|submit|publish|comment|tweet)\b|enviar|publicar|responder/i.test(`${nameOf(b, roleOf(b))} ${b.getAttribute('type') === 'submit' ? 'submit' : ''}`));
+        if (send) {
+          const t = target(refFor(send));
+          return { text: t.text, role: t.role || 'button' };
+        }
+      }
+      return { text: '', role: '' };
+    }
+    return target(refFor(el));
+  }
+
   /** For workflow replay: find the element that best matches a recorded description. */
   function locate(step: Opts): string {
     const candidates: Array<{ el: Element; score: number }> = [];
@@ -1321,7 +1360,7 @@ interface Item { depth: number; line?: string; frame?: string }
   }
 
   const api: Record<string, (...args: any[]) => unknown> = {
-    snapshot, find, pageText, resolve, frameRects, formInput, setFiles, dropAt, scrollTo, hit, info, target, locate,
+    snapshot, find, pageText, resolve, frameRects, formInput, setFiles, dropAt, scrollTo, hit, info, target, locate, enterTarget,
     ping: () => 'pong',
     myToken: () => myToken ?? null,
     postTokens: () => allFrameElements().map(tokenFor).length,

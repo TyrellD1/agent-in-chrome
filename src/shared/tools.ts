@@ -365,6 +365,7 @@ export const TOOLS: ToolDef[] = [
         id: { type: 'string', description: 'Workflow id or name.' },
         tabId,
         params: { type: 'object', description: 'Replacement values for typed fields, keyed by field name as shown by workflow_get.' },
+        fromStart: { type: 'boolean', description: 'Open the page the recording started on first (default true). Set false to replay on the current page.' },
       },
       required: ['id'],
     },

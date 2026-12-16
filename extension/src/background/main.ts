@@ -7,7 +7,7 @@ import { bridge } from './bridge';
 import { detachLeftoverDebuggers, setUserCanceledHandler } from './cdp';
 import { onNavigated, setStopped } from './indicator';
 import { forgetTab } from './page';
-import { answerQuestion, askUser, pendingQuestion, updateBlockRules } from './policy';
+import { answerQuestion, pendingQuestion, startQuestion, updateBlockRules } from './policy';
 import { deleteTask, listTasks, onAlarm, onSpawned, runTask, syncAlarms, upsertTask } from './scheduler';
 import { sessions, type Session } from './sessions';
 import { getDeviceId, getSettings, saveSettings } from './settings';
@@ -50,13 +50,14 @@ async function onOpen(cid: number, msg: ClientToHost): Promise<void> {
   try {
     if (msg.type === 'pair') {
       const agent = msg.client.agent ?? msg.client.name;
-      const question = askUser({
+      const question = startQuestion({
         kind: 'pair',
         title: `Connect ${msg.session.name} to this browser?`,
         detail: `An agent (${agent}) asked which browser to use. Choose Connect to let it use this browser, in its own tab group.`,
         buttons: [['connect', 'Connect'], ['deny', 'Not this browser']],
       });
-      const answer = await question.catch(() => 'deny');
+      pendingPairs.set(cid, question.id);
+      const answer = await question.answer.catch(() => 'deny');
       pendingPairs.delete(cid);
       if (answer !== 'connect') {
         reply(cid, { type: 'error', id: msg.id, error: 'The user did not pick this browser.' });
@@ -108,6 +109,12 @@ bridge.onMessage((message: HostToExtension) => {
       } else {
         clientSessions.delete(message.cid);
         void sessions.clientClosed(message.cid);
+        // The agent picked another browser or went away: withdraw its question.
+        const question = pendingPairs.get(message.cid);
+        if (question) {
+          pendingPairs.delete(message.cid);
+          answerQuestion(question, 'deny');
+        }
       }
       break;
     case 'spawned':

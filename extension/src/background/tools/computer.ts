@@ -211,12 +211,10 @@ async function doKey(ctx: Ctx, args: Record<string, any>) {
 
 async function focusedTarget(tabId: number): Promise<{ text: string; role: string }> {
   try {
-    const info = await callFrame<{ focused: string }>(tabId, 0, 'info');
-    const m = /\[(ref_[\w]+)\]$/.exec(info.focused);
-    if (m)
-      return await callFrame(tabId, 0, 'target', m[1]);
-  } catch {}
-  return { text: '', role: '' };
+    return await callFrame(tabId, 0, 'enterTarget');
+  } catch {
+    return { text: '', role: '' };
+  }
 }
 
 async function doScroll(ctx: Ctx, args: Record<string, any>) {

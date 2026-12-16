@@ -67,7 +67,7 @@ export async function checkSite(session: Session, url: string): Promise<void> {
 // ── risky actions ──
 
 const RISKY: Array<{ kind: string; verb: string; re: RegExp }> = [
-  { kind: 'purchase', verb: 'buy something or start a payment', re: /\b(buy( it)? now|buy|purchase|place (your |my )?order|complete (your )?(purchase|order|checkout)|confirm (and )?pay|pay now|pay \$|proceed to (checkout|payment)|start (my |your )?(free )?trial|subscribe( now)?|donate|book now|reserve now|confirm (booking|purchase|order))\b|\bpagar\b|\bcomprar\b|realizar pedido|tramitar pedido|finalizar compra/i },
+  { kind: 'purchase', verb: 'buy something or start a payment', re: /\b(buy( it)? now|buy|purchase|place (your |my )?order|complete (your )?(purchase|order|checkout)|confirm (and )?pay|pay now|pay|proceed to (checkout|payment)|start (my |your )?(free )?trial|subscribe( now)?|donate|book now|reserve now|confirm (booking|purchase|order))\b|\bpagar\b|\bcomprar\b|realizar pedido|tramitar pedido|finalizar compra/i },
   { kind: 'money', verb: 'move money', re: /\b(transfer|withdraw|send money|wire|cash out|make (a )?payment)\b|\btransferir\b|\benviar dinero\b/i },
   { kind: 'send', verb: 'send or publish something', re: /\b(send( message| email| reply| invite)?|post( reply| comment| now)?|publish|tweet|reply all|submit (application|review|order|payment)|share now)\b|\benviar\b|\bpublicar\b/i },
   { kind: 'delete', verb: 'delete something', re: /\b(delete|permanently|erase|destroy|empty (the )?trash|close (my |your )?account|deactivate|cancel (my |your )?(subscription|membership|account|order)|unsubscribe)\b|\beliminar\b|\bborrar\b|darse de baja/i },
@@ -136,11 +136,20 @@ export function answerQuestion(id: string, answer: string): void {
 }
 
 /** Opens a small extension window with the question. Pages and agents cannot reach it. */
-export async function askUser(question: Question): Promise<string> {
-  const settings = await getSettings();
+export function askUser(question: Question): Promise<string> {
+  return startQuestion(question).answer;
+}
+
+/** Like askUser, but also returns the question id so the caller can withdraw it. */
+export function startQuestion(question: Question): { id: string; answer: Promise<string> } {
   const id = newId('q_');
   const answer = new Promise<string>(resolve => pending.set(id, { question, resolve }));
   noteQuestion(id);
+  return { id, answer: showQuestion(id, answer) };
+}
+
+async function showQuestion(id: string, answer: Promise<string>): Promise<string> {
+  const settings = await getSettings();
   const win = await chrome.windows.create({
     url: chrome.runtime.getURL(`ui/confirm.html?id=${id}`),
     type: 'popup',

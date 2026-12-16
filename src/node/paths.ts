@@ -46,6 +46,8 @@ export function outputDir(): string {
 }
 
 export function downloadsDir(): string {
+  if (process.env.AIC_DOWNLOADS_DIR)
+    return process.env.AIC_DOWNLOADS_DIR;
   const dl = path.join(os.homedir(), 'Downloads');
   return fs.existsSync(dl) ? dl : outputDir();
 }

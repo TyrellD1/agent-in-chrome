@@ -26,6 +26,14 @@ export function makeWorkflowRun(run: Runner): ToolFn {
     const params: Record<string, string> = args.params && typeof args.params === 'object' ? args.params : {};
     const tabId = await useTab(ctx, args, { allowRestricted: true });
     const log: string[] = [];
+    // Start where the recording started, unless the first step navigates anyway.
+    const current = (await chrome.tabs.get(tabId)).url;
+    if (w.startUrl && /^https?:/.test(w.startUrl) && w.steps[0]?.kind !== 'navigate' && current !== w.startUrl && args.fromStart !== false) {
+      const r = await run(ctx, 'navigate', { url: w.startUrl, tabId });
+      if (r.isError)
+        return { content: [{ type: 'text', text: `Could not open the workflow's start page ${w.startUrl}:` }, ...r.content.map(c => ({ type: 'text' as const, text: c.text ?? '' }))], isError: true };
+      log.push(`0. Opened the start page ${w.startUrl}`);
+    }
     for (let i = 0; i < w.steps.length; i++) {
       const step = w.steps[i];
       const label = `${i + 1}/${w.steps.length} ${describeStep(step)}`;

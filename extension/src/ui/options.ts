@@ -243,7 +243,7 @@ function siteState(categoryId: string, domain: string): { blocked: boolean; rule
 }
 
 function highlight(text: string, q: string): Node {
-  const i = q ? text.indexOf(q) : -1;
+  const i = q ? text.toLowerCase().indexOf(q) : -1;
   if (i < 0)
     return document.createTextNode(text);
   const span = h('span', {}, text.slice(0, i), h('mark', {}, text.slice(i, i + q.length)), text.slice(i + q.length));

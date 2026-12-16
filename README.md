@@ -9,7 +9,7 @@ agent ──MCP stdio──▶ aic mcp ──unix socket──▶ aic native-hos
         (or the aic CLI)                         (started by Chromium)                 (MV3 service worker)
 ```
 
-Status: version 0.1. 114 automated tests pass against throwaway headless Chromium 159, and the 70 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
+Status: version 0.1. 137 automated tests pass against throwaway headless Chromium 159, and the 70 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
 
 Agent in Chrome is an independent project. It is not affiliated with or endorsed by Anthropic or Google.
 
@@ -79,8 +79,8 @@ aic help
 ### Safety
 
 - **Your tabs are off limits.** Agents only see and act on tabs in their own group.
-- **Blocked categories:** banking and payments, gambling, adult and piracy sites (184 domains, editable in settings). Agent tabs are redirected away from them, even through links and redirects. Your own tabs are not affected.
-- **Site rules:** `allow`, `ask` or `block` per site. "ask" opens a small extension window that only you can answer.
+- **Blocked categories:** banking and payments, gambling, adult and piracy sites (184 domains). In settings, each category has a catch-all switch and opens to show every site in it, so you can unblock sites one by one (or search all the lists). Agent tabs are redirected away from blocked sites, even through links and redirects. Your own tabs are not affected.
+- **Site rules:** `allow`, `ask` or `block` per site. Rules come before categories, and the most specific rule wins: `allow mail.example.com` beats `block example.com`. "ask" opens a small extension window that only you can answer.
 - **Risky actions:** clicks and Enter presses on buy, pay, send, post, delete and similar get held. By default the agent must repeat the call with `confirm: true`, which tells it to ask you first. You can switch to answering in the browser each time, or turn the check off.
 - **Stop:** the Stop button on the page, the toolbar popup, Alt+Shift+K, or Cancel on Chrome's "started debugging" bar. A stopped session's tools fail until you resume it, even if the agent reconnects or the extension restarts. "Stop all" also holds back new sessions and scheduled tasks until you resume. An action already running (long typing, a batch, a wait) ends at its next step. Pressing ESC in Claude Code cancels the running call the same way.
 - `javascript_tool` can be turned off.
@@ -91,6 +91,10 @@ These rules lower risk; they do not make an agent safe on sites you would not tr
 
 - **Teach a workflow:** in the toolbar popup, name it and press Record (or Alt+Shift+R), do the task, then stop. Agents can list it, read it as steps, and replay it with new values (`workflow_run` with `params`).
 - **Shortcuts and scheduled tasks** start an agent from the browser. You define agents once in `~/.config/agent-in-chrome/agents.json` (for example `claude -p {prompt}`). A shortcut has a Run button in the popup; a scheduled task runs daily, weekly, every N minutes or once. See [docs/SCHEDULED-TASKS.md](docs/SCHEDULED-TASKS.md).
+
+### Settings
+
+Open settings from the toolbar popup. Changes save as you make them, and safety changes can be undone from the message that confirms them. The pages follow your system's light or dark mode; you can pin one in Setup or in the popup. Settings saved by an earlier version are migrated automatically.
 
 ### Several browsers
 
@@ -117,4 +121,4 @@ Tests start their own Chromium with a temporary profile (`--user-data-dir` in a 
 
 ## License
 
-Apache-2.0. The tab ownership and tab group design follows Microsoft's Playwright extension (Apache-2.0); see [NOTICE](NOTICE). GIF encoding uses [gifenc](https://github.com/mattdesl/gifenc) (MIT). Tool names and parameters match Claude in Chrome so agents can switch between them; the descriptions and all code are our own.
+Apache-2.0. The tab ownership and tab group design follows Microsoft's Playwright extension (Apache-2.0); see [NOTICE](NOTICE). GIF encoding uses [gifenc](https://github.com/mattdesl/gifenc) (MIT). The UI uses the [Inter](https://rsms.me/inter/) font (SIL Open Font License) and [Lucide](https://lucide.dev) icons (ISC). Tool names and parameters match Claude in Chrome so agents can switch between them; the descriptions and all code are our own.

@@ -25,7 +25,7 @@ All browser logic lives in the extension, like Claude in Chrome. The Node side o
 | Page agent | `extension/src/content/page-agent.ts` | Injected on demand into agent tabs only, in the extension's isolated world, in every frame. Builds outlines, finds elements, sets form values, resolves refs to points. |
 | Indicator | `extension/src/content/indicator.ts` | Glow, cursor and Stop pill in a closed shadow root. |
 | Recorder | `extension/src/content/recorder.ts` | Teach mode: turns user events into workflow steps. |
-| UI | `extension/src/ui/` | Toolbar popup, settings page, confirmation window, blocked page. |
+| UI | `extension/src/ui/` | Toolbar popup, settings page, confirmation window, blocked page. They share one kit (`style.css`, `kit.ts`): tokens and component styles ported from the SFTWR CRM design kit, Inter bundled locally, light and dark. |
 
 ## Sessions and tab ownership
 
@@ -60,6 +60,8 @@ Content scripts cannot map an `<iframe>` element to its extension frame id (`chr
 ## Safety rules
 
 - **Blocked categories and site rules** (`policy.ts`, `blocklist.ts`): checked before `navigate` and before any tool uses a tab, and enforced for links, redirects and iframes by `declarativeNetRequest` session rules limited to agent tab ids, which redirect main frames to `ui/blocked.html` and block sub-frames. User tabs are never matched. Host names lose a trailing dot before matching, and agent tabs may not load trailing-dot addresses at all. Rule updates run one at a time.
+  - Order: your site rules first (the most specific match wins), then blocked categories minus the sites unblocked in them (`settings.unblockedSites`), then the default (allow or ask). The network rules mirror it with priorities: categories at 1, site rules at 10 plus their specificity (allow and ask rules become `allow` rules), trailing-dot addresses at 10,000. If Chrome rejects a site rule, the update falls back to categories only, so a bad rule never turns blocking off.
+  - Settings carry a `version`. Older settings are migrated when the extension is installed or first reads them (`normalizeSettings`): the old `customBlocked` list becomes block rules, and rules are cleaned up and deduplicated.
 - **"Ask" sites and browser confirmations** open `ui/confirm.html` as an extension popup window. Only the user can answer it: pages cannot script extension pages, and agents cannot open them because restricted URLs are refused.
 - **Risky actions** are classified by the target's accessible name, value, title and id. Enter is checked against what it would trigger: a form's submit button, a Send button next to a chat box, or a chat box's label. Points and focus are followed into iframes (by the frame token map) and the iframe's title counts too. An unreadable target is held.
 - **Stop** sets a flag on the session and a latch by session id and name in `chrome.storage.session`, so a new Session object with the same id or name starts stopped. "Stop all" sets a global latch that also stops new sessions and scheduled tasks. Every tool except a few read-only ones fails until it is cleared. Long actions (typing, key repeats, waits, batches, workflows) check between steps. MCP `notifications/cancelled` sends `{type:'cancel'}` down to the extension, which bumps the session's cancel counter. Cancel on Chrome's debugging bar (`canceled_by_user` on detach) stops every session.

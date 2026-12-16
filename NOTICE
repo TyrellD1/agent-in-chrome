@@ -16,3 +16,13 @@ MIT License. It is bundled into dist/extension/background.js.
 
 Tool names and parameters match Anthropic's Claude in Chrome extension so that
 agents can switch between the two. Descriptions and code are original.
+
+The extension's pages use the Inter font by The Inter Project Authors
+(https://github.com/rsms/inter), SIL Open Font License 1.1. The font file and
+its license are copied into dist/extension/ui/fonts.
+
+Icons come from Lucide (https://lucide.dev), ISC License, copied into
+extension/src/ui/icons.ts.
+
+The look of the extension's pages (tokens and component styles) follows the
+SFTWR CRM design kit by the same author.

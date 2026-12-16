@@ -28,7 +28,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   browserName: '',
-  placement: 'window',
+  placement: 'tab',
   focusNewWindows: false,
   screenshot: { maxLongEdge: 1568, maxPixels: 1_150_000, format: 'jpeg', quality: 80 },
   indicator: true,

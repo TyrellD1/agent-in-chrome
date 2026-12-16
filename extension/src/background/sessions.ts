@@ -299,8 +299,16 @@ class SessionManager {
         // Placement "tab": the agent works in the user's window, like Claude in Chrome. The new tab
         // must be shown once: Chrome never renders a tab that was opened in the background, so it
         // could not be captured.
+        // Use the window the user was in last; open a new one only when no browser window is open.
         const last = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => undefined);
-        tab = await chrome.tabs.create({ url, windowId: last?.id, active: !options.background });
+        if (last?.id !== undefined) {
+          tab = await chrome.tabs.create({ url, windowId: last.id, active: !options.background });
+        } else {
+          const win = await chrome.windows.create({ url, focused: settings.focusNewWindows, type: 'normal' });
+          if (!win?.tabs?.length)
+            throw new ToolError('Chrome did not open a window for the new tab.');
+          tab = win.tabs[0];
+        }
       }
     } else {
       tab = await chrome.tabs.create({ url, windowId, active: !options.background });

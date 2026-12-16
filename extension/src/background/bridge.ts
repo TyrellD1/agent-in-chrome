@@ -75,6 +75,11 @@ class Bridge {
   }
 
   private dispatch(message: HostToExtension): void {
+    if (message.t === 'reload') {
+      // `aic reload` after a new build was installed: load it without a trip to chrome://extensions.
+      chrome.runtime.reload();
+      return;
+    }
     if (message.t === 'host')
       this.host = message.info;
     this.handler?.(message);

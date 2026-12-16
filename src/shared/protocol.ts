@@ -67,6 +67,8 @@ export type ClientToHost =
   | { type: 'hello'; id: number; client: ClientInfo; session: SessionSpec }
   | { type: 'call'; id: number; tool: string; args: Record<string, unknown> }
   | { type: 'info'; id: number }
+  /** Reload the extension (after installing a new build). The host answers with info. */
+  | { type: 'reload'; id: number }
   /** The agent gave up on its running call (MCP notifications/cancelled, or ESC in Claude Code). No reply. */
   | { type: 'cancel'; id: number }
   | { type: 'pair'; id: number; client: ClientInfo; session: SessionSpec; timeoutMs: number };
@@ -99,7 +101,8 @@ export type HostToExtension =
   | { t: 'msg'; cid: number; msg: ClientToHost }
   | { t: 'close'; cid: number }
   | { t: 'chunk'; id: string; i: number; n: number; d: string }
-  | { t: 'spawned'; taskId: string; ok: boolean; detail: string };
+  | { t: 'spawned'; taskId: string; ok: boolean; detail: string }
+  | { t: 'reload' };
 
 export type ExtensionToHost =
   | { t: 'msg'; cid: number; msg: HostToClient }

@@ -125,6 +125,10 @@ if [ "$AGENTS" = 1 ]; then
   fi
 fi
 
+if [ "$DRY" != 1 ] && "$BIN/aic" reload >/dev/null 2>&1; then
+  say "Reloaded the extension in the running browser"
+fi
+
 say "Done"
 echo "  Check the setup any time with: aic doctor"
 echo "  Scheduled tasks and shortcuts need ~/.config/agent-in-chrome/agents.json (see docs/SCHEDULED-TASKS.md)."

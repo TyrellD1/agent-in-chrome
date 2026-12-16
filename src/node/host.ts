@@ -141,6 +141,9 @@ export async function runNativeHost(): Promise<void> {
         }
         if (message.type === 'info') {
           sendToClient(cid, { type: 'info', id: message.id, info });
+        } else if (message.type === 'reload') {
+          sendToClient(cid, { type: 'info', id: message.id, info });
+          sendToExtension({ t: 'reload' });
         } else if (message.type === 'hello' || message.type === 'pair') {
           opened = true;
           sendToExtension({ t: 'open', cid, msg: message });

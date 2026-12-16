@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { ToolResult } from '../shared/protocol.js';
 import { TOOLS } from '../shared/tools.js';
 import { AgentBridge, timestamp } from './agent.js';
-import { describeBrowser, discoverHosts, hostInfo } from './client.js';
+import { describeBrowser, discoverHosts, hostInfo, reloadExtension } from './client.js';
 import { outputDir, VERSION } from './paths.js';
 import { runDoctor, runInstall } from './install.js';
 
@@ -52,6 +52,7 @@ Usage: aic <command> [arguments] [--session NAME] [--tab ID] [--json]
 
 Setup
   doctor                      Check the install and the connection
+  reload                      Reload the extension in every connected browser (after installing a new build)
   install [--browser chromium|chrome|brave] [--extension-dir DIR]
                               Write the native messaging host for this user
   browsers                    List connected browsers
@@ -118,6 +119,18 @@ export async function runCli(argv: string[]): Promise<number> {
     return runDoctor();
   if (command === 'tools')
     return showTools(positional[0]);
+  if (command === 'reload') {
+    const hosts = discoverHosts();
+    if (!hosts.length) {
+      console.log('No browsers connected.');
+      return 1;
+    }
+    for (const host of hosts) {
+      await reloadExtension(host);
+      console.log(`Reloaded Agent in Chrome in ${describeBrowser(host)}.`);
+    }
+    return 0;
+  }
   if (command === 'browsers') {
     const hosts = discoverHosts();
     if (!hosts.length) {

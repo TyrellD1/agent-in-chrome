@@ -167,6 +167,18 @@ export async function hostInfo(host: HostInfo): Promise<HostInfo> {
   }
 }
 
+/** Asks the browser's extension to reload itself, for example after installing a new build. */
+export async function reloadExtension(host: HostInfo): Promise<void> {
+  const connection = await Connection.open(host.socket);
+  try {
+    const reply = await connection.request({ type: 'reload' }, 5000);
+    if (reply.type !== 'info')
+      throw new BridgeError('Unexpected reply to reload');
+  } finally {
+    connection.close();
+  }
+}
+
 /**
  * A session with one browser. Opens the socket on first use and reopens it after a disconnect,
  * sending the same session spec so the extension gives back the same tabs.

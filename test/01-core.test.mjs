@@ -183,6 +183,16 @@ describe('screenshots', () => {
     assert.ok(Math.max(w, h) <= 1568 && w * h <= 1_150_000, `${w}x${h}`);
   });
 
+  test('screenshots of wide windows stay within the pixel budget', async () => {
+    await a.call('resize_window', { width: 1800, height: 1100 });
+    for (let i = 0; i < 2; i++) {
+      const r = await a.call('computer', { action: 'screenshot' });
+      const [w, h] = /(\d+)x(\d+)/.exec(textOf(r)).slice(1).map(Number);
+      assert.ok(Math.max(w, h) <= 1568 && w * h <= 1_150_000, `${w}x${h}`);
+    }
+    await a.call('resize_window', { width: 1280, height: 900 });
+  });
+
   test('zoom returns a close-up of a region', async () => {
     const r = await a.call('computer', { action: 'zoom', region: [0, 200, 100, 250] });
     const [img] = images(r);

@@ -31,7 +31,7 @@ export async function frameFor(cssWidth: number, cssHeight: number): Promise<Fra
   let scale = Math.min(1, maxLongEdge / Math.max(cssWidth, cssHeight));
   if (cssWidth * cssHeight * scale * scale > maxPixels)
     scale = Math.sqrt(maxPixels / (cssWidth * cssHeight));
-  return { width: Math.max(1, Math.round(cssWidth * scale)), height: Math.max(1, Math.round(cssHeight * scale)), cssWidth, cssHeight };
+  return { width: Math.max(1, Math.floor(cssWidth * scale)), height: Math.max(1, Math.floor(cssHeight * scale)), cssWidth, cssHeight };
 }
 
 /** The frame coordinates refer to: the session's last screenshot of this tab, or the current viewport. */

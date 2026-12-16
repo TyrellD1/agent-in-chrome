@@ -12,7 +12,8 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node scripts/build.mjs && node --test --test-concurrency=1 test/",
-    "test:fast": "node --test --test-concurrency=1 test/"
+    "test:fast": "node --test --test-concurrency=1 test/",
+    "test:hyprland": "node scripts/build.mjs && AIC_TEST_HEADED=1 AIC_TEST_HYPRLAND=1 node --test --test-concurrency=1 test/01-core.test.mjs test/02-input.test.mjs test/03-devtools.test.mjs test/04-files.test.mjs test/06-popups.test.mjs test/08-setup.test.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",

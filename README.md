@@ -9,7 +9,7 @@ agent ──MCP stdio──▶ aic mcp ──unix socket──▶ aic native-hos
         (or the aic CLI)                         (started by Chromium)                 (MV3 service worker)
 ```
 
-Status: version 0.1. 99 automated tests pass against throwaway headless Chromium 159. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
+Status: version 0.1. 100 automated tests pass against throwaway headless Chromium 159, and the 69 that open no extra windows also pass in headed Chromium on Hyprland. Claude Code has completed a real task with it end to end. See [docs/PARITY.md](docs/PARITY.md) for each feature's status, gaps included.
 
 ## Install (Linux, Chromium)
 
@@ -108,6 +108,7 @@ Every Chromium profile with the extension shows up in `list_connected_browsers`.
 npm run build        # dist/extension and dist/aic.mjs
 npm run typecheck
 npm test             # builds, then runs every suite against throwaway headless Chromium
+npm run test:hyprland  # the same suites headed, on a hidden Hyprland special workspace
 ```
 
 Tests start their own Chromium with a temporary profile (`--user-data-dir` in a temp dir, `--load-extension=dist/extension`, `--headless=new`), install the native host into that profile only, and serve fixtures from a local web server. They never touch your real browser profile. Set `AIC_TEST_CHROMIUM` to use another binary.

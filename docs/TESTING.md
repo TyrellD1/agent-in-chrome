@@ -12,6 +12,8 @@ Each suite starts one throwaway Chromium (`test/harness.mjs`):
 - the native host gets `AIC_SOCKET_DIR`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` inside the temp dir, plus `AIC_TEST_MODE=1`, which turns on the `_debug` tool the tests use to act like the user (drag tabs between groups, press Stop, answer confirmations, change settings);
 - a local web server serves `test/fixtures/` on two origins (127.0.0.1 and localhost) for cross-origin frames.
 
+`npm run test:hyprland` runs the suites that open no extra windows in headed Chromium. The harness launches it with `hyprctl dispatch 'hl.dsp.exec_cmd(..., { workspace = "special:aictest silent" })'`, so the window lands on a hidden special workspace and never takes your screen, and agent tabs open in that window (`placement: tab`). The safety and agents suites are left out because they open confirmation windows, which would appear on your current workspace.
+
 Chromium is killed and the temp dir removed after each suite (`AIC_KEEP_TMP=1` keeps it; `AIC_TEST_TMP` picks where it goes). Suites run one at a time, so only one Chromium runs at once.
 
 | Suite | Covers |

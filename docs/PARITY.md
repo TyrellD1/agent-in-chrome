@@ -47,8 +47,8 @@ Status as of version 0.1 (2026-12-15). "Tested" means an automated test in `test
 | Side panel chat | ❌ | Not built. You talk to the agent in its own app (terminal, editor); the browser shows what it does. |
 | Keyboard shortcuts | ✅ | Alt+Shift+K stops all agents; Alt+Shift+R starts or stops recording. Both can be changed in `chrome://extensions/shortcuts`. |
 | Works with any agent | ✅ | MCP over stdio, plus the `aic` CLI and a documented socket protocol. Claude Code completed a real form-filling task through it (Haiku, 13 turns). pi connects and lists all 24 tools. Codex is not installed on this machine, so it is untested there; it uses the same stdio MCP server. |
-| Popups from agent tabs | ✅ | Claimed by the opener's session. Pages opened with window features (chat widgets, sign-in popups) open as normal tabs instead of popup windows, so input reaches them on Wayland/Hyprland, and they keep `window.opener`. Tested headless; still to check in a real Hyprland session. |
-| Background tabs | ✅ | Focus emulation on every agent tab, so mouse presses are not dropped when the tab is not in front. Debugger attach is retried for newly claimed popup tabs. Tested headless. |
+| Popups from agent tabs | ✅ | Claimed by the opener's session. Pages opened with window features (chat widgets, sign-in popups) open as normal tabs instead of popup windows, so input reaches them on Wayland/Hyprland, and they keep `window.opener`. Tested headless and in headed Chromium on Hyprland. |
+| Background tabs | ✅ | Focus emulation on every agent tab, so mouse presses are not dropped when the tab is not in front. Debugger attach is retried for newly claimed popup tabs. Tested headless and in headed Chromium on Hyprland, with the window on a hidden workspace. |
 | Remote browsers | ❌ | Local profiles only. |
 
 ## Known gaps and differences
@@ -58,4 +58,4 @@ Status as of version 0.1 (2026-12-15). "Tested" means an automated test in `test
 - The browser shows Chrome's "Agent in Chrome started debugging this browser" bar while an agent is attached, like Claude in Chrome. Cancel stops all agents.
 - No side panel chat, no remote browsers.
 - Coordinates inside cross-origin iframes work for clicks; `read_page` refs are better for typing into them.
-- Not yet run in Tyrell's real Chromium on Hyprland. All tests ran in throwaway headless Chromium.
+- Not yet run in Tyrell's own Chromium profile. Tests ran in throwaway Chromium instances, headless and headed on Hyprland.

@@ -2,7 +2,7 @@
 // installed into its own user data dir, plus a local web server for fixtures. Nothing touches the
 // user's real browser profile.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -108,7 +108,7 @@ export async function startServer() {
 }
 
 /** A throwaway headless Chromium with the extension and the native host. */
-export async function startBrowser({ name = 'test', headless = true, env = {} } = {}) {
+export async function startBrowser({ name = 'test', headless = process.env.AIC_TEST_HEADED !== '1', env = {} } = {}) {
   const base = fs.mkdtempSync(path.join(process.env.AIC_TEST_TMP || os.tmpdir(), `aic-${name}-`));
   const udd = path.join(base, 'udd');
   const sockDir = path.join(base, 'sock');
@@ -132,13 +132,33 @@ export async function startBrowser({ name = 'test', headless = true, env = {} } 
     '--use-mock-keychain', '--window-size=1280,900', '--disable-gpu',
   ];
   if (headless)
-    args.push('--headless=new');
+    args.push('--headless=new', '--screen-info={2560x1440}');
+  else
+    args.push('--class=aic-test');
   args.push('about:blank');
   const logFile = path.join(base, 'chromium.log');
   const out = fs.openSync(logFile, 'a');
-  const proc = spawn(chromiumPath(), args, { stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...hostEnv } });
+  let proc;
   let exited = false;
-  proc.on('exit', () => { exited = true; });
+  if (!headless && process.env.AIC_TEST_HYPRLAND === '1') {
+    // Headed, on a hidden Hyprland special workspace, so the test window does not take the screen.
+    for (const [k, v] of Object.entries(hostEnv))
+      fs.appendFileSync(logFile, `env ${k}=${v}\n`);
+    const launcher = path.join(base, 'bin', 'chromium-launch');
+    const envExports = Object.entries(hostEnv).map(([k, v]) => `export ${k}='${String(v).replace(/'/g, `'\\''`)}'`).join('\n');
+    fs.writeFileSync(launcher, `#!/bin/sh\n${envExports}\nexec '${chromiumPath()}' ${args.map(a => `'${a}'`).join(' ')} >> '${logFile}' 2>&1\n`, { mode: 0o755 });
+    spawn('hyprctl', ['dispatch', `hl.dsp.exec_cmd(${JSON.stringify(launcher)}, { workspace = "special:aictest silent" })`], { stdio: 'ignore' });
+    const pid = await waitFor(() => {
+      const r = spawnSync('pgrep', ['-f', '-o', '--', `--user-data-dir=${udd}`], { encoding: 'utf8' });
+      return Number(r.stdout.trim()) || undefined;
+    }, { timeout: 15000, message: 'the headed Chromium to start' });
+    proc = { pid, external: true };
+    const poll = setInterval(() => { try { process.kill(pid, 0); } catch { exited = true; clearInterval(poll); } }, 300);
+    poll.unref();
+  } else {
+    proc = spawn(chromiumPath(), args, { stdio: ['ignore', out, out], detached: true, env: { ...process.env, ...hostEnv } });
+    proc.on('exit', () => { exited = true; });
+  }
   const browser = {
     base, udd, sockDir, proc, env: hostEnv, logFile,
     async socket() {
@@ -153,8 +173,9 @@ export async function startBrowser({ name = 'test', headless = true, env = {} } 
     },
     async close() {
       if (!exited) {
-        try { process.kill(-proc.pid, 'SIGTERM'); } catch {}
-        await waitFor(() => exited, { timeout: 5000 }).catch(() => { try { process.kill(-proc.pid, 'SIGKILL'); } catch {} });
+        const target = proc.external ? proc.pid : -proc.pid;
+        try { process.kill(target, 'SIGTERM'); } catch {}
+        await waitFor(() => exited, { timeout: 5000 }).catch(() => { try { process.kill(target, 'SIGKILL'); } catch {} });
       }
       if (!process.env.AIC_KEEP_TMP)
         fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
@@ -199,6 +220,9 @@ export async function connect(browser, { name = 'test', id, persistent = false, 
     pending.set(reqId, m => { clearTimeout(timer); resolve(m); });
     sock.write(JSON.stringify({ ...msg, id: reqId }) + '\n');
   });
+  // Headed runs keep agent tabs in the test window, so no new window opens on the user's workspace.
+  if (!placement && process.env.AIC_TEST_HEADED === '1')
+    placement = 'tab';
   const spec = { id: id ?? `test:${name}:${process.pid}-${++counter}`, name, persistent, resume, placement, color, closeTabsOnEnd };
   const hello = await request({ type: 'hello', client: { name: 'test', kind: 'test', version: '0', pid: process.pid, agent: 'test' }, session: spec });
   if (hello.type !== 'hello')

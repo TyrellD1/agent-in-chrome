@@ -159,7 +159,15 @@ export const resizeWindow: ToolFn = async (ctx, args) => {
   const tab = await chrome.tabs.get(tabId);
   const shared = (await chrome.tabs.query({ windowId: tab.windowId })).some(t => t.id !== undefined && sessions.ownerOf(t.id) !== ctx.session);
   await chrome.windows.update(tab.windowId, { state: 'normal' }).catch(() => {});
-  const win = await chrome.windows.update(tab.windowId, { width, height });
+  let win: chrome.windows.Window;
+  try {
+    win = await chrome.windows.update(tab.windowId, { width, height });
+  } catch (error: any) {
+    const message = String(error?.message ?? error);
+    if (/bounds|screen/i.test(message))
+      throw new ToolError(`A ${width}x${height} window does not fit on this screen. Try a smaller size.`, 'bad_args');
+    throw error;
+  }
   return text(`Resized the window of tab ${tabId} to ${win.width}x${win.height}.${win.width !== width || win.height !== height ? ' (The window manager adjusted the size.)' : ''}${shared ? ' Note: this window also has the user\'s own tabs.' : ''}`, { width: win.width, height: win.height });
 };
 

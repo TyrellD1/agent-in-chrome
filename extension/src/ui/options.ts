@@ -19,8 +19,21 @@ async function loadSettings(): Promise<void> {
   settings = normalizeSettings(stored);
 }
 
-/** Saves a change. With undo, the toast offers to put the previous values back. */
-async function save(patch: Partial<Settings>, message = 'Saved', opts: { undo?: boolean } = {}): Promise<boolean> {
+type Patch = Partial<Settings> | ((current: Settings) => Partial<Settings>);
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves a change. Saves run one after another, and a change given as a function is computed from the
+ * settings as they are when its turn comes, so two quick clicks never undo each other.
+ * With undo, the toast offers to put the previous values back.
+ */
+function save(change: Patch, message = 'Saved', opts: { undo?: boolean } = {}): Promise<boolean> {
+  const next = saveQueue.then(() => saveNow(typeof change === 'function' ? change(settings) : change, message, opts));
+  saveQueue = next.catch(() => {});
+  return next;
+}
+
+async function saveNow(patch: Partial<Settings>, message: string, opts: { undo?: boolean }): Promise<boolean> {
   const before = settings;
   const reply = await send({ type: 'aic-settings-save', settings: patch }).catch(error => ({ error: String(error?.message ?? error) }));
   if (!reply?.settings) {
@@ -77,7 +90,7 @@ function setValue(id: string, value: string | number): void {
 }
 
 /** A number field that saves when you leave it or press Enter, kept within its min and max. */
-function numberSetting(id: string, read: () => number, write: (n: number) => Partial<Settings>, what: string): void {
+function numberSetting(id: string, read: () => number, write: (n: number, current: Settings) => Partial<Settings>, what: string): void {
   const input = $<HTMLInputElement>(id);
   input.addEventListener('change', () => {
     const min = Number(input.min), max = Number(input.max);
@@ -91,7 +104,7 @@ function numberSetting(id: string, read: () => number, write: (n: number) => Par
     input.value = String(n);
     if (n === read())
       return;
-    void save(write(n), n !== raw ? `${what} set to ${n.toLocaleString()}, the ${n === max ? 'most' : 'least'} allowed` : `${what} saved`);
+    void save(current => write(n, current), n !== raw ? `${what} set to ${n.toLocaleString()}, the ${n === max ? 'most' : 'least'} allowed` : `${what} saved`);
   });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
 }
@@ -353,16 +366,23 @@ function renderCategories(): void {
 
 async function setCategory(id: string, on: boolean): Promise<void> {
   const cat = CATEGORIES[id];
-  const unblockedSites = { ...settings.unblockedSites };
-  delete unblockedSites[id];
-  await save({ blockedCategories: { ...settings.blockedCategories, [id]: on }, unblockedSites },
+  await save(current => {
+    const unblockedSites = { ...current.unblockedSites };
+    delete unblockedSites[id];
+    return { blockedCategories: { ...current.blockedCategories, [id]: on }, unblockedSites };
+  },
     on ? `All ${cat.domains.length} ${cat.label.toLowerCase()} sites are blocked` : `${cat.label} is unblocked`, { undo: true });
 }
 
 async function setSite(id: string, domain: string, block: boolean): Promise<void> {
+  await save(current => siteChange(current, id, domain, block), block ? `${domain} is blocked` : `Agents can open ${domain}`, { undo: true });
+}
+
+/** The change that blocks or unblocks one site of a category. */
+function siteChange(current: Settings, id: string, domain: string, block: boolean): Partial<Settings> {
   const cat = CATEGORIES[id];
-  let on = !!settings.blockedCategories[id];
-  let exceptions = new Set(settings.unblockedSites[id] ?? []);
+  let on = !!current.blockedCategories[id];
+  let exceptions = new Set(current.unblockedSites[id] ?? []);
   if (block && !on) {
     // The category was off: turn it on with only this site blocked.
     on = true;
@@ -376,10 +396,10 @@ async function setSite(id: string, domain: string, block: boolean): Promise<void
     on = false;
     exceptions.clear();
   }
-  const unblockedSites = { ...settings.unblockedSites, [id]: [...exceptions] };
+  const unblockedSites = { ...current.unblockedSites, [id]: [...exceptions] };
   if (!exceptions.size)
     delete unblockedSites[id];
-  await save({ blockedCategories: { ...settings.blockedCategories, [id]: on }, unblockedSites }, block ? `${domain} is blocked` : `Agents can open ${domain}`, { undo: true });
+  return { blockedCategories: { ...current.blockedCategories, [id]: on }, unblockedSites };
 }
 
 const search = $<HTMLInputElement>('site-search');
@@ -424,7 +444,7 @@ function renderRules(): void {
       class: 'select sm', 'aria-label': `Rule for ${rule.pattern}`, 'data-focus': `rule:${rule.pattern}`,
       onchange: (e: Event) => {
         const action = (e.target as HTMLSelectElement).value as SiteAction;
-        void save({ siteRules: settings.siteRules.map(r => r.pattern === rule.pattern ? { ...r, action } : r) }, `${rule.pattern}: ${ACTION_LABELS[action].toLowerCase()}`, { undo: true });
+        void save(c => ({ siteRules: c.siteRules.map(r => r.pattern === rule.pattern ? { ...r, action } : r) }), `${rule.pattern}: ${ACTION_LABELS[action].toLowerCase()}`, { undo: true });
       },
     }, ...(['block', 'ask', 'allow'] as SiteAction[]).map(a => h('option', { value: a }, ACTION_LABELS[a])));
     select.value = rule.action;
@@ -435,15 +455,13 @@ function renderRules(): void {
       select,
       h('button', {
         class: 'btn ghost sm icon-only', type: 'button', 'aria-label': `Remove the rule for ${rule.pattern}`, title: 'Remove rule',
-        onclick: () => void save({ siteRules: settings.siteRules.filter(r => r.pattern !== rule.pattern) }, `Rule for ${rule.pattern} removed`, { undo: true }),
+        onclick: () => void save(c => ({ siteRules: c.siteRules.filter(r => r.pattern !== rule.pattern) }), `Rule for ${rule.pattern} removed`, { undo: true }),
       }, icon('x', 'sm'))));
   }
 }
 
 async function addRules(patterns: string[], action: SiteAction, opts: { fromSearch?: boolean } = {}): Promise<void> {
-  const rules = settings.siteRules.filter(r => !patterns.includes(r.pattern));
-  rules.push(...patterns.map(pattern => ({ pattern, action })));
-  const ok = await save({ siteRules: rules }, patterns.length === 1 ? `${ACTION_LABELS[action]} rule added for ${patterns[0]}` : `${patterns.length} ${ACTION_LABELS[action].toLowerCase()} rules added`, { undo: true });
+  const ok = await save(c => ({ siteRules: [...c.siteRules.filter(r => !patterns.includes(r.pattern)), ...patterns.map(pattern => ({ pattern, action }))] }), patterns.length === 1 ? `${ACTION_LABELS[action]} rule added for ${patterns[0]}` : `${patterns.length} ${ACTION_LABELS[action].toLowerCase()} rules added`, { undo: true });
   if (!ok)
     return;
   if (opts.fromSearch)
@@ -521,19 +539,19 @@ $('copy-device').addEventListener('click', () => void copyText($('copy-device').
 onRadio('placement', v => void save({ placement: v as Settings['placement'] }, v === 'tab' ? 'Agent tabs open in the window you used last' : 'Each session opens its own window', { undo: true }));
 $<HTMLInputElement>('focusNewWindows').addEventListener('change', e => void save({ focusNewWindows: (e.target as HTMLInputElement).checked }, 'Saved', { undo: true }));
 $<HTMLInputElement>('closeTabsOnSessionEnd').addEventListener('change', e => void save({ closeTabsOnSessionEnd: (e.target as HTMLInputElement).checked }, 'Saved', { undo: true }));
-numberSetting('maxLongEdge', () => settings.screenshot.maxLongEdge, n => ({ screenshot: { ...settings.screenshot, maxLongEdge: n } }), 'Longest side');
-numberSetting('maxPixels', () => settings.screenshot.maxPixels, n => ({ screenshot: { ...settings.screenshot, maxPixels: n } }), 'Most pixels');
+numberSetting('maxLongEdge', () => settings.screenshot.maxLongEdge, (n, c) => ({ screenshot: { ...c.screenshot, maxLongEdge: n } }), 'Longest side');
+numberSetting('maxPixels', () => settings.screenshot.maxPixels, (n, c) => ({ screenshot: { ...c.screenshot, maxPixels: n } }), 'Most pixels');
 document.querySelectorAll<HTMLButtonElement>('#format button').forEach(b => b.addEventListener('click', () => {
   const format = b.dataset.value as 'jpeg' | 'png';
   if (format !== settings.screenshot.format)
-    void save({ screenshot: { ...settings.screenshot, format } }, `Screenshots are ${format.toUpperCase()}`);
+    void save(c => ({ screenshot: { ...c.screenshot, format } }), `Screenshots are ${format.toUpperCase()}`);
 }));
 $('format').addEventListener('keydown', event => {
   const e = event as KeyboardEvent;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
     const format = settings.screenshot.format === 'jpeg' ? 'png' : 'jpeg';
-    void save({ screenshot: { ...settings.screenshot, format } }, `Screenshots are ${format.toUpperCase()}`).then(() => document.querySelector<HTMLButtonElement>(`#format button[data-value="${format}"]`)?.focus());
+    void save(c => ({ screenshot: { ...c.screenshot, format } }), `Screenshots are ${format.toUpperCase()}`).then(() => document.querySelector<HTMLButtonElement>(`#format button[data-value="${format}"]`)?.focus());
   }
 });
 

@@ -167,6 +167,16 @@ describe('blocked categories on the settings page', () => {
     await waitFor(async () => !(await settingsNow()).unblockedSites.gambling, { message: '"Block all again"' });
   });
 
+  test('quick clicks in a row all count: none of them undoes another', async () => {
+    await page.evaluate(`for (const d of ['bet365.com', 'betway.com', 'unibet.com']) document.querySelector('input[aria-label="Block ' + d + '"]').click(); return true;`);
+    await waitFor(async () => (await settingsNow()).unblockedSites.gambling?.length === 3, { message: 'three sites unblocked' });
+    await sleep(300);
+    assert.deepEqual([...(await settingsNow()).unblockedSites.gambling].sort(), ['bet365.com', 'betway.com', 'unibet.com']);
+    assert.match(await page.text('.cat:has(#cat-body-gambling) .cat-side .pill'), /29 of 32 blocked/);
+    await page.click('.cat:has(#cat-body-gambling) .cat-tools .link-btn');
+    await waitFor(async () => !(await settingsNow()).unblockedSites.gambling, { message: '"Block all again"' });
+  });
+
   test('search filters every list, highlights matches, and offers a rule for a site that is on none', async () => {
     await page.type('#site-search', 'williamhill');
     assert.equal(await page.count('.cat'), 1);

@@ -284,8 +284,9 @@ async function start(): Promise<void> {
   await sessions.restore().catch(() => {});
   await detachLeftoverDebuggers().catch(() => {});
   await chrome.alarms.create('reconnect', { periodInMinutes: 1 });
-  await syncAlarms().catch(() => {});
   bridge.connect();
+  // Give the native host a moment, so a missed task can start.
+  setTimeout(() => void syncAlarms({ catchUp: true }).catch(() => {}), 3000);
 }
 
 void start();

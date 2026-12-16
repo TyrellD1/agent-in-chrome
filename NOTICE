@@ -1,0 +1,17 @@
+Agent in Chrome
+Copyright 2026 Tyrell Downer
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The tab ownership and tab group design (one owner per tab, a tab group per
+session, ownership changes in one place, claiming popups opened by owned tabs)
+follows Microsoft's Playwright browser extension
+(https://github.com/microsoft/playwright, packages/extension), which is
+licensed under the Apache License, Version 2.0. No Playwright source code is
+copied; the implementation is new.
+
+GIF encoding uses gifenc by Matt DesLauriers (https://github.com/mattdesl/gifenc),
+MIT License. It is bundled into dist/extension/background.js.
+
+Tool names and parameters match Anthropic's Claude in Chrome extension so that
+agents can switch between the two. Descriptions and code are original.

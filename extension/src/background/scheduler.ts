@@ -69,10 +69,30 @@ export function nextRun(schedule: Schedule, from = Date.now()): number | undefin
   }
 }
 
-/** Recreates the alarms from the stored tasks. */
-export async function syncAlarms(): Promise<void> {
+const CATCH_UP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Recreates the alarms from the stored tasks. Chromium may drop alarms when it restarts, so a
+ * run missed while the browser was closed (within the last 24 hours) runs once now.
+ */
+export async function syncAlarms(options: { catchUp?: boolean } = {}): Promise<void> {
   const tasks = await listTasks();
   const alarms = await chrome.alarms.getAll();
+  if (options.catchUp) {
+    const now = Date.now();
+    for (const task of tasks) {
+      const missed = task.enabled && task.schedule.type !== 'manual' && task.nextRun && task.nextRun < now - 60_000 && task.nextRun > now - CATCH_UP_MS
+        && !alarms.some(a => a.name === PREFIX + task.id);
+      if (missed) {
+        await runTask(task.id);
+        Object.assign(task, (await listTasks()).find(t => t.id === task.id));
+        task.nextRun = undefined;
+        if (task.schedule.type === 'once')
+          task.enabled = false;
+      }
+    }
+    await saveTasks(tasks);
+  }
   for (const alarm of alarms) {
     if (alarm.name.startsWith(PREFIX) && !tasks.some(t => t.enabled && t.schedule.type !== 'manual' && PREFIX + t.id === alarm.name))
       await chrome.alarms.clear(alarm.name);

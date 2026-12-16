@@ -275,6 +275,10 @@ describe('several browsers', () => {
       const sw = await call('switch_browser');
       assert.match(sw.content[0].text, /Fake Browser/);
       assert.match((await call('read_page')).content[0].text, /fake browser ran read_page/);
+      // The real browser's Connect prompt is withdrawn once another browser won.
+      const observer = await connect(browser, { name: 'observer3' });
+      await waitFor(async () => !(await observer.debug('windows')).structured.some(w => w.type === 'popup'), { message: 'the Connect prompt to close' });
+      observer.close();
     } finally {
       await mcp.close();
       await fake.close();

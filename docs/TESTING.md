@@ -1,0 +1,31 @@
+# Testing
+
+```sh
+npm test                      # build + every suite
+node --test --test-concurrency=1 test/05-safety.test.mjs   # one suite (after npm run build)
+```
+
+Each suite starts one throwaway Chromium (`test/harness.mjs`):
+
+- a new temporary `--user-data-dir`, with the native host manifest written into its `NativeMessagingHosts` folder, so nothing is installed for your real profile;
+- `--load-extension=dist/extension --disable-extensions-except=dist/extension --headless=new`;
+- the native host gets `AIC_SOCKET_DIR`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` inside the temp dir, plus `AIC_TEST_MODE=1`, which turns on the `_debug` tool the tests use to act like the user (drag tabs between groups, press Stop, answer confirmations, change settings);
+- a local web server serves `test/fixtures/` on two origins (127.0.0.1 and localhost) for cross-origin frames.
+
+Chromium is killed and the temp dir removed after each suite (`AIC_KEEP_TMP=1` keeps it; `AIC_TEST_TMP` picks where it goes). Suites run one at a time, so only one Chromium runs at once.
+
+| Suite | Covers |
+|---|---|
+| `01-core` | tab groups, session isolation, user tabs hidden, drag in/out of groups, navigate, read_page (filter, depth, ref_id, cap), get_page_text, find, stale refs, screenshots and zoom, background-tab screenshots, session end (grey ✓) and resume, ordering |
+| `02-input` | clicks by coordinate (pixel accuracy) and ref, double/triple/right click, modifiers, hover, drag, typing (non-ASCII), key chords and repeat, wheel scroll, scroll_to, form_input on every field type, open and closed shadow DOM, same- and cross-origin iframes by ref and by coordinate |
+| `03-devtools` | javascript_tool (values, promises, REPL, errors, off switch), console, network, alert/confirm/prompt, dialogs blocking other tools, beforeunload with force, resize_window |
+| `04-files` | file_upload through MCP, upload_image to an input and by drop, save_to_disk, GIF record and export |
+| `05-safety` | blocked categories (navigate and redirects), site rules, ask-per-site, risky clicks (ref and coordinate), Enter in payment forms, browser-confirm mode, off mode, indicator, Stop and Resume |
+| `06-popups` | `window.open` with features becomes a normal tab in the group with input and opener working, target=_blank and plain window.open, clicks, drags and typing in background tabs |
+| `07-agents` | MCP initialize, tools/list, tools/call, errors, batch, grey group when the server exits, CLI commands and sessions, workflows record and replay, several browsers (list, select, switch) |
+| `08-setup` | `aic install` into a given profile, doctor, scheduled tasks starting an agent that opens a page in its own group, shortcuts, unknown agents |
+
+Real-agent checks (not in `npm test`, since they need accounts):
+
+- Claude Code: `claude -p ... --mcp-config <file> --strict-mcp-config --allowedTools mcp__aic --model haiku` against a throwaway browser filled and submitted a form and returned the result (13 turns, under one cent).
+- pi: `pi mcp add` with `PI_CODING_AGENT_DIR` set to a temp dir, then `pi mcp list`: connected, 24 tools.

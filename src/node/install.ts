@@ -1,5 +1,6 @@
 // `aic install` writes the native messaging host for this user. `aic doctor` checks everything.
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,12 +37,31 @@ export function nativeHostDir(flags: Record<string, string | boolean>): string {
   return path.join(os.homedir(), rel, 'NativeMessagingHosts');
 }
 
+/**
+ * A node binary that survives version manager upgrades: the browser starts the host long after
+ * install, and a path like ~/.local/share/mise/installs/node/26.1.0/bin/node may be gone by then.
+ */
+export function stableNode(): string {
+  const candidates = [process.env.AIC_NODE, '/usr/bin/node', '/usr/local/bin/node', '/opt/homebrew/bin/node'];
+  for (const candidate of candidates) {
+    if (!candidate || !fs.existsSync(candidate))
+      continue;
+    const r = spawnSync(candidate, ['-p', 'process.versions.node.split(".")[0]'], { encoding: 'utf8' });
+    if (r.status === 0 && Number(r.stdout.trim()) >= 20)
+      return candidate;
+  }
+  const shim = path.join(os.homedir(), '.local', 'share', 'mise', 'shims', 'node');
+  if (process.execPath.includes('/mise/installs/') && fs.existsSync(shim))
+    return shim;
+  return process.execPath;
+}
+
 /** Writes the host wrapper script and the native messaging manifest. Returns the manifest path. */
 export function installNativeHost(options: { hostDir: string; wrapperDir?: string; node?: string; script?: string; env?: Record<string, string> }): string {
   const wrapperDir = options.wrapperDir ?? dataDir();
   fs.mkdirSync(wrapperDir, { recursive: true });
   const wrapper = path.join(wrapperDir, 'native-host');
-  const node = options.node ?? process.execPath;
+  const node = options.node ?? stableNode();
   const script = options.script ?? scriptPath();
   const envLines = Object.entries(options.env ?? {}).map(([k, v]) => `export ${k}=${shellQuote(v)}`).join('\n');
   fs.writeFileSync(wrapper, `#!/bin/sh
@@ -100,6 +120,11 @@ export async function runDoctor(): Promise<number> {
       const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
       const wrapperOk = fs.existsSync(data.path) && (fs.statSync(data.path).mode & 0o111) !== 0;
       line(wrapperOk, `${browser}: native host manifest ${manifest} -> ${data.path}`);
+      if (wrapperOk) {
+        const exec = /^exec '([^']+)' '([^']+)'/m.exec(fs.readFileSync(data.path, 'utf8'));
+        if (exec)
+          line(fs.existsSync(exec[1]) && fs.existsSync(exec[2]), `${browser}: host runs ${exec[1]} ${exec[2]}`);
+      }
       line((data.allowed_origins ?? []).includes(`chrome-extension://${EXTENSION_ID}/`), `${browser}: manifest allows extension ${EXTENSION_ID}`);
     } catch (error) {
       line(false, `${browser}: cannot read ${manifest}: ${error}`);

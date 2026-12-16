@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { CHUNK_SIZE, HOST_TO_EXTENSION_MAX } from '../shared/protocol.js';
 import type { BrowserInfo, ClientToHost, ExtensionToHost, HostInfo, HostToClient, HostToExtension } from '../shared/protocol.js';
-import { configDir, ensurePrivateDir, socketDir, stateDir, VERSION } from './paths.js';
+import { VERSION, configDir, ensurePrivateDir, expandHome, socketDir, stateDir } from './paths.js';
 
 export async function runNativeHost(): Promise<void> {
   const dir = socketDir();
@@ -222,7 +222,7 @@ async function spawnAgent(message: Extract<ExtensionToHost, { t: 'spawn' }>, log
   const outPath = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${message.taskId}.log`);
   const out = fs.openSync(outPath, 'a');
   const child = spawn(argv[0], argv.slice(1), {
-    cwd: agent.cwd ?? process.env.HOME,
+    cwd: agent.cwd ? expandHome(agent.cwd) : process.env.HOME,
     env: { ...process.env, ...agent.env, AIC_SESSION: message.session },
     detached: true,
     stdio: ['ignore', out, out],
